@@ -12,6 +12,7 @@ from st_keyup import st_keyup
 from core.file_utils import *
 from core.playback import add_song_to_queue, move_queue_item
 from core.server import ensure_media_server
+from core.sync_state import get_sync_state
 from core.processing import separate_audio_into_stems, extract_audio_torchcrepe, get_lyrics
 from config import DEBUG_ENABLED
 
@@ -250,19 +251,21 @@ def render_saved_music_panel(filtered_songs: list) -> None:
                     
                     # 1. Fetch the raw text of the selected lyric
                     if selected_option == "Current (song.lrc)":
-                        raw_lrc_text = song_path.read_text(encoding="utf-8") if song_path.exists() else ""
+                        raw_lrc_text = song_path.read_text(encoding="utf-8", errors="ignore") if song_path.exists() else ""
                     else:
                         alt_index = int(selected_option.split("#")[1]) - 1
                         raw_lrc_text = st.session_state[session_key_alt_lyrics][alt_index]
 
-                    # 2. Render the offset bar (slider)
+                    # 2. Render the offset bar (slider) using a versioned key so it resets after saving
+                    offset_version_key = f"offset_version_{song_dir.name}"
+                    offset_version = int(st.session_state.get(offset_version_key, 0))
                     lyric_offset = st.slider(
                         "⏱️ Lyrics Offset (seconds): negative pulls lyrics earlier, positive pushes them later",
                         min_value=-30.0, 
                         max_value=30.0, 
                         value=0.0, 
-                        step=0.5,
-                        key=f"offset-{song_dir.name}"
+                        step=0.25,
+                        key=f"offset-{song_dir.name}-v{offset_version}"
                     )
 
                     # 3. Apply the time shift to the raw text
@@ -275,10 +278,13 @@ def render_saved_music_panel(filtered_songs: list) -> None:
                     if selected_option != "Current (song.lrc)" or lyric_offset != 0.0:
                         if st.button("💾 Save as Current Lyrics", key=f"save-lyric-{song_dir.name}", type="primary"):
                             song_path.write_text(adjusted_lrc_text or "", encoding="utf-8")
+                            # Push updated lyrics to the viewer immediately if this song is currently loaded
+                            get_sync_state().update_song_lyrics(song_dir.name, display_lyrics)
                             show_fading_success("Lyrics saved successfully!")
                             
                             st.session_state[session_key_alt_lyrics] = []
                             st.session_state[session_key_selected_lyrics] = "Current (song.lrc)"
+                            st.session_state[offset_version_key] = offset_version + 1
                             st.rerun()
                     # ----------------------------------
                     

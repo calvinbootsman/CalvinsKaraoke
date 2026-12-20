@@ -132,20 +132,22 @@ def search_alternative_lyrics(song_title: str) -> list[str]:
 def apply_offset_to_lrc(lrc_text: str, offset_seconds: float) -> str:
     if offset_seconds == 0.0 or not lrc_text:
         return lrc_text
-        
+
     def shift_time(match):
         mins = int(match.group(1))
         secs = float(match.group(2))
         total_secs = (mins * 60) + secs + offset_seconds
-        
+
         # Prevent negative timestamps if the user pushes it too far early
         if total_secs < 0:
-            total_secs = 0.0 
-            
-        new_mins = int(total_secs // 60)
-        new_secs = total_secs % 60
+            total_secs = 0.0
+
+        # Round to centiseconds first to avoid invalid seconds like [00:60.00]
+        rounded_centiseconds = int(round(total_secs * 100))
+        new_mins, rem_centiseconds = divmod(rounded_centiseconds, 6000)
+        new_secs = rem_centiseconds / 100.0
         # Format back to [mm:ss.xx]
         return f"[{new_mins:02d}:{new_secs:05.2f}]"
-        
-    # Matches standard LRC time tags like [01:23.45] or [01:23]
-    return re.sub(r"\[(\d{2,}):(\d{2}(?:\.\d+)?)\]", shift_time, lrc_text)
+
+    # Match standard LRC time tags like [01:23.45], [1:23.45], or [01:23]
+    return re.sub(r"\[(\d+):(\d+(?:\.\d+)?)\]", shift_time, lrc_text)
