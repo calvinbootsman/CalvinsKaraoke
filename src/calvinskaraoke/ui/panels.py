@@ -71,21 +71,27 @@ def render_debug_panel() -> None:
     if not DEBUG_ENABLED:
         return
     
+    snapshot = get_sync_state().get_snapshot()
     with st.expander("Playback debug", expanded=False):
         st.write(
             {
-                "current_song": st.session_state.get("current_song"),
-                "playback_index": st.session_state.get("playback_index"),
-                "is_playing": st.session_state.get("is_playing"),
-                "current_time": round(float(st.session_state.get("current_time", 0.0)), 2),
-                "queue_size": len(st.session_state.get("queue", [])),
+                "version": snapshot.get("version"),
+                "song_version": snapshot.get("songVersion"),
+                "seek_version": snapshot.get("seekVersion"),
+                "queue_version": snapshot.get("queueVersion"),
+                "status": snapshot.get("status"),
+                "current_song": snapshot.get("songId"),
+                "is_playing": snapshot.get("isPlaying"),
+                "effective_position": round(float(snapshot.get("effectivePosition", 0.0)), 2),
+                "duration": round(float(snapshot.get("duration", 0.0)), 2),
+                "confidence_threshold": snapshot.get("confidenceThreshold"),
+                "viewer_connected": snapshot.get("viewerConnected"),
+                "viewer_ack_version": snapshot.get("viewerAckVersion"),
+                "audio_blocked": snapshot.get("audioBlocked"),
+                "queue_size": len(snapshot.get("queue", [])),
+                "last_error": snapshot.get("lastError"),
             }
         )
-
-        last_sent_command = st.session_state.get("last_sent_command")
-        if last_sent_command:
-            st.write("Last sent command:")
-            st.write(last_sent_command)
 
         events = list(st.session_state.get("debug_events", []))
         if events:
@@ -97,9 +103,18 @@ def render_debug_panel() -> None:
             st.caption("No debug events yet.")
 
 
+@st.fragment(run_every="2s")
 def render_queue_panel() -> None:
     st.subheader("Song queue")
-    queue: list[str] = st.session_state.get("queue", [])
+    sync_state = get_sync_state()
+    snapshot = sync_state.get_snapshot()
+    queue: list[str] = list(snapshot.get("queue", []))
+    queue_version = int(snapshot.get("queueVersion", 0))
+    st.session_state["queue"] = queue
+
+    current_song = snapshot.get("songId")
+    if current_song:
+        st.caption(f"Now loaded: **{current_song}** ({snapshot.get('status', 'idle')})")
 
     if not queue:
         st.caption("Queue is empty. Add songs from Saved music.")
@@ -143,8 +158,10 @@ def render_queue_panel() -> None:
             header="Drag songs to reorder",
             direction="vertical",
             custom_style=sortable_style,
+            key=f"sortable-queue-v{queue_version}",
         )
-        if isinstance(reordered_queue, list) and reordered_queue:
+        if isinstance(reordered_queue, list) and sorted(reordered_queue) == sorted(queue) and reordered_queue != queue:
+            sync_state.set_queue(reordered_queue)
             st.session_state["queue"] = reordered_queue
             queue = reordered_queue
 
@@ -157,16 +174,19 @@ def render_queue_panel() -> None:
 
         with col_up:
             if st.button("↑", key=f"queue-up-{song_title}", disabled=index == 0):
-                st.session_state["queue"] = move_queue_item(queue, index, index - 1)
+                updated = move_queue_item(queue, index, index - 1)
+                st.session_state["queue"] = updated
                 st.rerun()
         with col_down:
             if st.button("↓", key=f"queue-down-{song_title}", disabled=index == len(queue) - 1):
-                st.session_state["queue"] = move_queue_item(queue, index, index + 1)
+                updated = move_queue_item(queue, index, index + 1)
+                st.session_state["queue"] = updated
                 st.rerun()
 
         with col_remove:
             if st.button("Remove", key=f"queue-remove-{song_title}"):
-                st.session_state["queue"] = [item for item in queue if item != song_title]
+                updated_snap = sync_state.remove_from_queue(song_title)
+                st.session_state["queue"] = list(updated_snap.get("queue", []))
                 show_fading_success(f"Removed '{song_title}' from the queue.")
                 st.rerun()
 
@@ -454,6 +474,7 @@ def render_saved_music_panel(filtered_songs: list) -> None:
         with col_add:
             if st.button("Add to queue", key=f"add-{song_dir.name}"):
                 add_song_to_queue(song_dir.name)
+                st.rerun()
 
     has_running_tasks = any(t.get("state") == "running" for t in st.session_state.get("bg_tasks", {}).values())
     if has_running_tasks:

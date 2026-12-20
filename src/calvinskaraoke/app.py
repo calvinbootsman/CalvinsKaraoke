@@ -29,7 +29,6 @@ from ui.panels import (
     show_fading_info,
     show_fading_success,
 )
-from ui.bridge import render_player_bridge
 from ui.player import render_overview_player
 
 st.set_page_config(layout="wide", page_title="Calvin's Karaoke")
@@ -170,5 +169,4 @@ with main_col:
 with queue_col:
     render_queue_panel()
 
-render_player_bridge()
 persist_runtime_state()
