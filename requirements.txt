@@ -11,3 +11,4 @@ matplotlib
 # st-keyup
 streamlit-sortables
 openai-whisper
+stable-ts

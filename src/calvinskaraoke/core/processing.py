@@ -11,7 +11,14 @@ import torch
 import yt_dlp
 
 from config import DEMUX_MODEL, DEMUX_OUTPUT_ROOT
-from core.file_utils import find_downloaded_audio, sanitize_title
+from core.file_utils import find_downloaded_audio, parse_lrc_file, sanitize_title
+from core.lyric_sync import (
+    align_lyrics_to_vocals,
+    load_alignment_model,
+    score_lyrics_against_transcript,
+    transcribe_vocals_with_words,
+)
+from core.sync_state import get_sync_state
 
 import librosa
 import numpy as np
@@ -150,136 +157,129 @@ def get_lyrics(song_dir: Path, song_title: str, progress_cb: Optional[Callable[[
         return
 
     vocals_path = song_dir / "vocals.mp3"
-    whisper_text = ""
-    whisper_segments = []
+    transcript = ""
+    detected_lang: Optional[str] = None
+    transcript_words: list[tuple[str, float, float]] = []
+    model = None
 
     if vocals_path.exists():
         if progress_cb:
-            progress_cb("Loading Whisper model...", 0.1)
-        import whisper
-        import torch
-        device = "cuda" if torch.cuda.is_available() else "cpu"
-        model = whisper.load_model("base", device=device)
-        
-        if progress_cb:
-            progress_cb("Transcribing vocals to verify lyrics...", 0.3)
-        result = model.transcribe(str(vocals_path), language="en")
-        whisper_text = result["text"].lower()
-        whisper_segments = result["segments"]
+            progress_cb("Loading Whisper model & transcribing vocals...", 0.15)
+        transcript, detected_lang, transcript_words, model = transcribe_vocals_with_words(vocals_path)
 
     from libs.syncedlyrics.syncedlyrics.providers import Musixmatch, Lrclib, NetEase, Megalobiz, Genius
+    from libs.syncedlyrics.syncedlyrics.utils import TargetType
+
     providers = [Musixmatch(), Lrclib(), NetEase(), Megalobiz(), Genius()]
-    best_lrc = None
-    best_ratio = -1.0
-    
-    import re
-    import difflib
-    
+    candidates: list[tuple[float, str, str]] = []
+
     for i, provider in enumerate(providers):
+        provider_name = provider.__class__.__name__
         if progress_cb:
-            progress_cb(f"Checking provider {provider.__class__.__name__}...", 0.5 + (0.1 * min(i, 4)))
-        
+            progress_cb(f"Checking provider {provider_name}...", 0.35 + (0.06 * min(i, 4)))
+
         try:
             lrc_result = provider.get_lrc(song_title)
             if not lrc_result:
                 continue
-                
-            from libs.syncedlyrics.syncedlyrics.utils import TargetType
+
             lrc_text = str(lrc_result)
-            if hasattr(lrc_result, 'to_str'):
+            if hasattr(lrc_result, "to_str"):
                 lrc_text = lrc_result.to_str(TargetType.PREFER_SYNCED)
             elif isinstance(lrc_result, str):
                 lrc_text = lrc_result
 
-            if not lrc_text:
+            if not lrc_text or not lrc_text.strip():
                 continue
 
-            if not re.search(r"[\[<]\d+:\d+(?:\.\d+)?[\]>]", lrc_text):
-                continue
+            if not vocals_path.exists():
+                song_path.write_text(lrc_text, encoding="utf-8")
+                return
 
-            lrc_plain = re.sub(r"[\[<]\d+:\d+(?:\.\d+)?[\]>]", "", lrc_text)
-            lrc_plain = " ".join(lrc_plain.split()).lower()
-            
-            if not whisper_text:
-                best_lrc = lrc_text
-                break
-                
-            whisper_plain = " ".join(whisper_text.split())
-            ratio = difflib.SequenceMatcher(None, lrc_plain, whisper_plain).ratio()
-            
-            if ratio > best_ratio:
-                best_ratio = ratio
-                best_lrc = lrc_text
-                with open("lyrics_debug.txt", "a", encoding="utf-8") as f:
-                    f.write(f"Provider: {provider.__class__.__name__} | Global Ratio: {ratio}\n")
-                
-            if ratio > 0.85:
-                break
-                
-        except Exception as e:
+            score = score_lyrics_against_transcript(lrc_text, transcript) if transcript else 0.0
+            candidates.append((score, provider_name, lrc_text))
+        except Exception:
             continue
-            
-    if best_lrc:
-        with open("lyrics_debug.txt", "a", encoding="utf-8") as f:
-            f.write(f"\nEvaluating offset. Best global textual ratio was: {best_ratio}\n")
-            
-        if whisper_segments:
-            lrc_entries = []
-            for line in best_lrc.splitlines():
-                matches = list(re.finditer(r"[\[<](\d+):(\d+(?:\.\d+)?)[\]>]", line))
-                if matches:
-                    text = line[matches[-1].end():].strip()
-                    for m in matches:
-                        t_sec = int(m.group(1)) * 60 + float(m.group(2))
-                        lrc_entries.append((t_sec, text))
-            
-            best_overall_ratio = 0
-            offset = None
-            
-            for wh_seg in whisper_segments:
-                wh_text = re.sub(r'[^a-z ]', '', wh_seg["text"].lower()).strip()
-                wh_words = wh_text.split()
-                if len(wh_words) < 3: 
-                    continue
-                
-                for lrc_time, lrc_text in lrc_entries:
-                    l_text = re.sub(r'[^a-z ]', '', lrc_text.lower()).strip()
-                    if len(l_text.split()) < 3: 
-                        continue
-                        
-                    if l_text in wh_text or wh_text in l_text:
-                        r = 1.0
-                    else:
-                        r = difflib.SequenceMatcher(None, wh_text, l_text).ratio()
-                        
-                    if r > best_overall_ratio:
-                        best_overall_ratio = r
-                        offset = wh_seg["start"] - lrc_time
-                        
-            with open("lyrics_debug.txt", "a", encoding="utf-8") as f:
-                f.write(f"Line match check | Best Line Ratio: {best_overall_ratio} | Computed Offset: {offset}\n")
-                        
-            if offset is not None and abs(offset) > 1.0 and best_overall_ratio >= 0.4:
-                if progress_cb:
-                    progress_cb(f"Applying auto-offset ({offset:.2f}s)...", 0.9)
-                
-                def shift_match(m):
-                    open_bracket = m.group(1)
-                    mm = int(m.group(2))
-                    ss = float(m.group(3))
-                    close_bracket = m.group(4)
-                    time_sec = (mm * 60) + ss + offset
-                    time_sec = max(0.0, time_sec)
-                    new_mm = int(time_sec // 60)
-                    new_ss = time_sec % 60
-                    return f"{open_bracket}{new_mm:02d}:{new_ss:05.2f}{close_bracket}"
-                    
-                best_lrc = re.sub(r"([\[<])(\d+):(\d+(?:\.\d+)?)([\]>])", shift_match, best_lrc)
-            else:
-                with open("lyrics_debug.txt", "a", encoding="utf-8") as f:
-                    f.write("Offset NOT applied (ratio < 0.4 or drift < 1.0s).\n")
 
-        song_path.write_text(best_lrc or "", encoding="utf-8")
+    if not candidates:
+        return
+
+    # Try up to top 3 candidates ordered by transcript similarity
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    top_candidates = candidates[:3]
+
+    best_aligned_lrc: Optional[str] = None
+    best_confidence = -1.0
+
+    for idx, (_text_score, provider_name, cand_text) in enumerate(top_candidates):
+        if progress_cb:
+            progress_cb(
+                f"Aligning lyrics from {provider_name} ({idx + 1}/{len(top_candidates)})...",
+                0.65 + (0.1 * idx),
+            )
+        aligned_lrc, confidence = align_lyrics_to_vocals(
+            vocals_path,
+            cand_text,
+            language=detected_lang,
+            model=model,
+            transcript_words=transcript_words,
+        )
+        if aligned_lrc and confidence > best_confidence:
+            best_confidence = confidence
+            best_aligned_lrc = aligned_lrc
+
+        if confidence >= 0.55:
+            break
+        if confidence >= 0.35 and idx == len(top_candidates) - 1:
+            break
+
+    if best_aligned_lrc:
+        song_path.write_text(best_aligned_lrc, encoding="utf-8")
+
+
+def resync_lyrics_with_ai(
+    song_dir: Path,
+    raw_lyrics_text: Optional[str] = None,
+    progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
+) -> tuple[str, float]:
+    """Force-align existing or provided lyrics line-by-line to vocals.mp3 and push live to the viewer."""
+    vocals_path = song_dir / "vocals.mp3"
+    if not vocals_path.exists():
+        raise FileNotFoundError("vocals.mp3 not found; separate stems first.")
+
+    song_path = song_dir / "song.lrc"
+    if raw_lyrics_text is None:
+        if not song_path.exists():
+            raise ValueError("No lyrics text available to sync.")
+        raw_lyrics_text = song_path.read_text(encoding="utf-8", errors="ignore")
+
+    if not raw_lyrics_text or not raw_lyrics_text.strip():
+        raise ValueError("No lyrics text available to sync.")
+
+    if progress_cb:
+        progress_cb("Loading Whisper model...", 0.15)
+    model = load_alignment_model()
+
+    if progress_cb:
+        progress_cb("Transcribing vocals to find anchors...", 0.35)
+    _, lang, transcript_words, model = transcribe_vocals_with_words(vocals_path, model=model)
+
+    if progress_cb:
+        progress_cb(f"Aligning lyrics to vocals ({lang or 'auto'})...", 0.55)
+    aligned_lrc, confidence = align_lyrics_to_vocals(
+        vocals_path,
+        raw_lyrics_text,
+        language=lang,
+        model=model,
+        transcript_words=transcript_words,
+    )
+
+    song_path.write_text(aligned_lrc, encoding="utf-8")
+    get_sync_state().update_song_lyrics(song_dir.name, parse_lrc_file(song_path))
+
+    if progress_cb:
+        progress_cb(f"Synced (confidence {confidence:.0%})", 1.0)
+    return aligned_lrc, confidence
 
 def extract_audio_torchcrepe(audio_path: Path, song_dir: Path, progress_cb: Optional[Callable[[str, Optional[float]], None]] = None):
     if progress_cb:
