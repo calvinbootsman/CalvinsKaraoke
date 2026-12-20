@@ -13,7 +13,7 @@ from core.file_utils import *
 from core.playback import add_song_to_queue, move_queue_item
 from core.server import ensure_media_server
 from core.sync_state import get_sync_state
-from core.processing import separate_audio_into_stems, extract_audio_torchcrepe, get_lyrics
+from core.processing import separate_audio_into_stems, extract_audio_torchcrepe, get_lyrics, resync_lyrics_with_ai
 from config import DEBUG_ENABLED
 
 sort_items = getattr(importlib.import_module("streamlit_sortables"), "sort_items")
@@ -285,6 +285,51 @@ def render_saved_music_panel(filtered_songs: list) -> None:
                             st.session_state[session_key_alt_lyrics] = []
                             st.session_state[session_key_selected_lyrics] = "Current (song.lrc)"
                             st.session_state[offset_version_key] = offset_version + 1
+                            st.rerun()
+
+                    # 6. AI line-by-line forced alignment button
+                    tid_resync = f"{song_dir.name} (ai-sync)"
+                    task_resync = st.session_state.get("bg_tasks", {}).get(tid_resync)
+                    if task_resync and task_resync["state"] == "running":
+                        st.progress(
+                            max(0.0, min(1.0, float(task_resync.get("progress", 0.0)))),
+                            text=task_resync.get("msg", "Aligning lyrics..."),
+                        )
+                    elif task_resync and task_resync["state"] == "error":
+                        st.error(f"AI sync failed: {task_resync.get('msg', 'Error')}")
+
+                    if (song_dir / "vocals.mp3").exists() and raw_lrc_text.strip() and (not task_resync or task_resync["state"] != "running"):
+                        if st.button("🤖 Re-sync with AI", key=f"ai-resync-{song_dir.name}"):
+                            if "bg_tasks" not in st.session_state:
+                                st.session_state.bg_tasks = {}
+                            st.session_state.bg_tasks[tid_resync] = {
+                                "state": "running",
+                                "msg": "Starting AI lyric alignment...",
+                                "progress": 0.0,
+                            }
+                            text_to_sync = raw_lrc_text
+
+                            def worker_resync(s_dir, lyrics_text, task_id):
+                                def cb(msg: str, progress: float | None = None):
+                                    if task_id in st.session_state.bg_tasks:
+                                        st.session_state.bg_tasks[task_id]["msg"] = msg
+                                        if progress is not None:
+                                            st.session_state.bg_tasks[task_id]["progress"] = progress
+
+                                try:
+                                    resync_lyrics_with_ai(s_dir, raw_lyrics_text=lyrics_text, progress_cb=cb)
+                                    st.session_state.bg_tasks[task_id]["state"] = "done"
+                                except Exception as e:
+                                    st.session_state.bg_tasks[task_id]["state"] = "error"
+                                    st.session_state.bg_tasks[task_id]["msg"] = str(e)
+
+                            st.session_state[session_key_alt_lyrics] = []
+                            st.session_state[session_key_selected_lyrics] = "Current (song.lrc)"
+                            st.session_state[offset_version_key] = offset_version + 1
+
+                            t = threading.Thread(target=worker_resync, args=(song_dir, text_to_sync, tid_resync))
+                            add_script_run_ctx(t)
+                            t.start()
                             st.rerun()
                     # ----------------------------------
                     
