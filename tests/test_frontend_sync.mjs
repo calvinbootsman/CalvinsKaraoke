@@ -378,3 +378,91 @@ test('viewer updates lyrics live on lyricsVersion change without reloading song'
     assert.deepEqual(lyricUpdates[0], [{ time: 12.5, text: 'Original' }]);
     v.destroy(false);
 });
+
+test('control controller in native audio mode skips browser audio and forwards mic settings/telemetry', async () => {
+    const instAudio = new FakeAudioElement();
+    const vocAudio = new FakeAudioElement();
+    const sentCommands = [];
+    const micEvents = [];
+    let sseInstance = null;
+
+    class ManualEventSource {
+        constructor() {
+            this.listeners = new Map();
+            sseInstance = this;
+        }
+        addEventListener(type, fn) {
+            if (!this.listeners.has(type)) this.listeners.set(type, []);
+            this.listeners.get(type).push(fn);
+        }
+        emit(type, payload) {
+            for (const fn of (this.listeners.get(type) || [])) fn({ data: JSON.stringify(payload) });
+        }
+        close() {}
+    }
+
+    const baseSnapshot = {
+        version: 1,
+        songVersion: 1,
+        seekVersion: 1,
+        status: 'playing',
+        songId: 'Native Song',
+        song: { title: 'Native Song', instrumentalUrl: 'http://127.0.0.1/no_vocals.mp3' },
+        position: 12.3,
+        effectivePosition: 12.3,
+        duration: 180,
+        audioMode: 'native',
+        audioBackend: 'WASAPI Excl',
+        audioLatencyMs: 7.5,
+        audioHasInput: true,
+        micEnabled: false,
+        micVolume: 0.8,
+        viewerConnected: true,
+    };
+
+    const ctrl = createKaraokeControlController({
+        EventSourceImpl: ManualEventSource,
+        instrumentalAudio: instAudio,
+        vocalsAudio: vocAudio,
+        fetchImpl: async (url, init) => {
+            if (url === '/api/state') {
+                return { ok: true, json: async () => baseSnapshot };
+            }
+            if (url === '/api/command') {
+                const body = JSON.parse(init.body);
+                sentCommands.push(body);
+                return {
+                    ok: true,
+                    json: async () => Object.assign({}, baseSnapshot, {
+                        version: baseSnapshot.version + sentCommands.length,
+                        micEnabled: body.enabled ?? baseSnapshot.micEnabled,
+                        micVolume: body.volume ?? baseSnapshot.micVolume,
+                    }),
+                };
+            }
+            return { ok: true, json: async () => ({}) };
+        },
+        onMicTelemetry: (data) => micEvents.push(data),
+    });
+
+    ctrl.start();
+    await waitFor(() => ctrl.getState() !== null, 2000, 'native state hydrated');
+    assert.equal(ctrl.isNativeAudio(), true);
+    assert.equal(instAudio.playCalls, 0, 'native mode must never play browser instrumental <audio>');
+    assert.equal(vocAudio.playCalls, 0, 'native mode must never play browser vocals <audio>');
+
+    await ctrl.pause();
+    const pauseCmd = sentCommands.find((c) => c.command === 'pause');
+    assert.ok(pauseCmd);
+    assert.equal(pauseCmd.position, undefined, 'native pause must not send browser currentTime');
+
+    await ctrl.setMicSettings({ enabled: true, volume: 1.5 });
+    const micCmd = sentCommands.find((c) => c.command === 'set_mic');
+    assert.deepEqual(micCmd, { command: 'set_mic', enabled: true, volume: 1.5 });
+
+    sseInstance.emit('mic', { rms: 0.25, frequencyHz: 440, note: 'A4' });
+    assert.equal(micEvents.length, 1);
+    assert.equal(micEvents[0].note, 'A4');
+
+    ctrl.destroy();
+});

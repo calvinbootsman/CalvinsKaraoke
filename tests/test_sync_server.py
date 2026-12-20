@@ -1,5 +1,9 @@
+import contextlib
+import io
 import json
 import re
+import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -230,6 +234,20 @@ class TestSyncServer(unittest.TestCase):
 
         reopened.close()
         control_sse.close()
+
+    def test_abrupt_client_disconnect_produces_no_stderr_traceback(self) -> None:
+        buf = io.StringIO()
+        port = self.server.server_port
+        with contextlib.redirect_stderr(buf):
+            for _ in range(3):
+                sock = socket.create_connection(("127.0.0.1", port), timeout=2.0)
+                sock.sendall(b"GET /api/state HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n")
+                sock.recv(4096)
+                # Force TCP RST (simulates WinError 10054 when browser closes keep-alive tab)
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+                sock.close()
+            time.sleep(0.15)
+        self.assertEqual(buf.getvalue(), "", f"Unexpected stderr output: {buf.getvalue()}")
 
 
 if __name__ == "__main__":
