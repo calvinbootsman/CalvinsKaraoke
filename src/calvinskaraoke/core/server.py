@@ -4,6 +4,7 @@ import json
 import os
 import queue
 import re
+import sys
 import threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -12,7 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 from config import DEBUG_ENABLED, MUSIC_DIR
-from core.sync_state import PayloadBuilder, PlaybackSyncState, get_sync_state
+from core.sync_state import _UNSET, PayloadBuilder, PlaybackSyncState, get_sync_state
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
 _STATIC_DIR = Path(__file__).resolve().parent.parent.parent.parent / "static"
@@ -89,10 +90,12 @@ class KaraokeMediaServer(ThreadingHTTPServer):
         music_dir: Path,
         payload_builder: PayloadBuilder | None = None,
         debug_enabled: bool = DEBUG_ENABLED,
+        audio_engine: Any | None = None,
     ) -> None:
         self.sync_state = sync_state
         self.music_dir = Path(music_dir)
         self.debug_enabled = debug_enabled
+        self.audio_engine = audio_engine
         super().__init__(server_address, handler_cls)
         self.base_url = f"http://127.0.0.1:{self.server_port}"
         if payload_builder is None:
@@ -104,7 +107,27 @@ class KaraokeMediaServer(ThreadingHTTPServer):
         else:
             self.payload_builder = payload_builder
 
+        if self.audio_engine is not None:
+            if hasattr(self.audio_engine, "set_payload_builder"):
+                self.audio_engine.set_payload_builder(self.payload_builder)
+            self.sync_state.add_listener(self.audio_engine.on_state_change)
+            self.audio_engine.start()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError)):
+            return
+        if isinstance(exc, OSError) and getattr(exc, "winerror", None) in (10053, 10054):
+            return
+        super().handle_error(request, client_address)
+
     def shutdown_and_close(self) -> None:
+        if self.audio_engine is not None:
+            self.sync_state.remove_listener(self.audio_engine.on_state_change)
+            try:
+                self.audio_engine.close()
+            except Exception:
+                pass
         self.sync_state.close()
         self.shutdown()
         self.server_close()
@@ -112,6 +135,17 @@ class KaraokeMediaServer(ThreadingHTTPServer):
 
 class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+
+    def handle(self) -> None:
+        try:
+            super().handle()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, TimeoutError):
+            self.close_connection = True
+        except OSError as exc:
+            if getattr(exc, "winerror", None) in (10053, 10054):
+                self.close_connection = True
+                return
+            raise
 
     @property
     def karaoke_server(self) -> KaraokeMediaServer:
@@ -243,6 +277,20 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(200, self.karaoke_server.sync_state.get_snapshot())
             return
 
+        if route == "/api/audio/devices":
+            engine = self.karaoke_server.audio_engine
+            if engine is not None:
+                self._send_json(200, engine.list_devices())
+            else:
+                self._send_json(200, {
+                    "hostApi": "Browser",
+                    "platform": sys.platform,
+                    "exclusiveSupported": False,
+                    "inputs": [],
+                    "outputs": [],
+                })
+            return
+
         if route == "/api/events":
             self._handle_sse(query_params)
             return
@@ -270,6 +318,13 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                 snapshot = sync_state.play(payload_builder=payload_builder)
             elif command == "pause":
                 pos = body.get("position")
+                engine = self.karaoke_server.audio_engine
+                if (
+                    pos is None
+                    and engine is not None
+                    and sync_state.get_snapshot().get("audioMode") == "native"
+                ):
+                    pos = engine.get_position()
                 snapshot = sync_state.pause(position=pos)
             elif command == "toggle":
                 snapshot = sync_state.toggle_play_pause(payload_builder=payload_builder)
@@ -316,7 +371,61 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                 snapshot = sync_state.set_volumes(
                     instrumental=body.get("instrumental"),
                     vocals=body.get("vocals"),
+                    mic=body.get("mic"),
                 )
+            elif command == "set_mic":
+                in_dev = body["inputDevice"] if "inputDevice" in body else _UNSET
+                out_dev = body["outputDevice"] if "outputDevice" in body else _UNSET
+                if in_dev == "" or in_dev == "default":
+                    in_dev = None
+                if out_dev == "" or out_dev == "default":
+                    out_dev = None
+                exclusive_val = body.get("exclusive")
+                snapshot = sync_state.set_mic_settings(
+                    enabled=body.get("enabled"),
+                    volume=body.get("volume"),
+                    exclusive=exclusive_val,
+                    input_device=in_dev,
+                    output_device=out_dev,
+                )
+                engine = self.karaoke_server.audio_engine
+                if engine is not None and (
+                    "exclusive" in body or "inputDevice" in body or "outputDevice" in body
+                ):
+                    snapshot = engine.reconfigure(
+                        input_device=in_dev,
+                        output_device=out_dev,
+                        exclusive=exclusive_val,
+                    )
+            elif command == "set_audio_mode":
+                requested_mode = str(body.get("mode", "")).strip().lower()
+                if requested_mode not in ("native", "browser"):
+                    self._send_json(400, {"error": "mode must be 'native' or 'browser'"})
+                    return
+                engine = self.karaoke_server.audio_engine
+                if requested_mode == "browser":
+                    if engine is not None:
+                        engine.close()
+                    snapshot = sync_state.set_audio_engine_status(
+                        mode="browser",
+                        backend="Browser",
+                        latency_ms=None,
+                        exclusive_active=False,
+                        has_input=False,
+                        error=None,
+                    )
+                else:
+                    if engine is None:
+                        snapshot = sync_state.set_audio_engine_status(
+                            mode="browser",
+                            backend="Browser",
+                            latency_ms=None,
+                            exclusive_active=False,
+                            has_input=False,
+                            error="Native audio engine is unavailable.",
+                        )
+                    else:
+                        snapshot = engine.reconfigure()
             elif command == "audio_blocked":
                 snapshot = sync_state.report_audio_blocked()
             else:
@@ -424,6 +533,7 @@ def create_media_server(
     payload_builder: PayloadBuilder | None = None,
     port: int = 0,
     debug_enabled: bool = DEBUG_ENABLED,
+    audio_engine: Any | None = None,
 ) -> KaraokeMediaServer:
     resolved_dir = Path(music_dir).resolve()
     handler_cls = partial(QuietMediaRequestHandler, directory=str(resolved_dir))
@@ -434,6 +544,7 @@ def create_media_server(
         music_dir=resolved_dir,
         payload_builder=payload_builder,
         debug_enabled=debug_enabled,
+        audio_engine=audio_engine,
     )
 
 
@@ -443,11 +554,23 @@ def ensure_media_server() -> str:
     with _SERVER_LOCK:
         if _MEDIA_SERVER is None:
             sync_state = get_sync_state()
+            audio_engine: Any | None = None
+            try:
+                from core.audio_engine import NativeAudioEngine
+                audio_engine = NativeAudioEngine(
+                    music_dir=MUSIC_DIR,
+                    sync_state=sync_state,
+                    use_subprocess=True,
+                )
+            except Exception:
+                audio_engine = None
+
             _MEDIA_SERVER = create_media_server(
                 music_dir=MUSIC_DIR,
                 sync_state=sync_state,
                 port=0,
                 debug_enabled=DEBUG_ENABLED,
+                audio_engine=audio_engine,
             )
             _MEDIA_SERVER_THREAD = threading.Thread(target=_MEDIA_SERVER.serve_forever, daemon=True)
             _MEDIA_SERVER_THREAD.start()
