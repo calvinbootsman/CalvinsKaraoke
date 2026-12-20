@@ -12,3 +12,5 @@ matplotlib
 streamlit-sortables
 openai-whisper
 stable-ts
+sounddevice
+soundfile
