@@ -384,6 +384,9 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                 snapshot = sync_state.set_mic_settings(
                     enabled=body.get("enabled"),
                     volume=body.get("volume"),
+                    reverb=body.get("reverb"),
+                    echo=body.get("echo"),
+                    autotune=body.get("autotune"),
                     exclusive=exclusive_val,
                     input_device=in_dev,
                     output_device=out_dev,

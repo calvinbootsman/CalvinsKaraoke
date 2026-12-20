@@ -59,6 +59,9 @@ class PlaybackSyncState:
         self.audio_mode: str = "browser"
         self.mic_enabled: bool = False
         self.mic_volume: float = 1.5
+        self.mic_reverb: float = 0.0
+        self.mic_echo: float = 0.0
+        self.mic_autotune: float = 0.0
         self.mic_exclusive: bool = sys.platform == "win32"
         self.mic_input_device: int | None = None
         self.mic_output_device: int | None = None
@@ -138,6 +141,9 @@ class PlaybackSyncState:
             "audioMode": self.audio_mode,
             "micEnabled": self.mic_enabled,
             "micVolume": round(self.mic_volume, 4),
+            "micReverb": round(self.mic_reverb, 4),
+            "micEcho": round(self.mic_echo, 4),
+            "micAutotune": round(self.mic_autotune, 4),
             "micExclusive": self.mic_exclusive,
             "micInputDevice": self.mic_input_device,
             "micOutputDevice": self.mic_output_device,
@@ -530,6 +536,9 @@ class PlaybackSyncState:
         *,
         enabled: bool | None = None,
         volume: float | None = None,
+        reverb: float | None = None,
+        echo: float | None = None,
+        autotune: float | None = None,
         exclusive: bool | None = None,
         input_device: Any = _UNSET,
         output_device: Any = _UNSET,
@@ -539,6 +548,12 @@ class PlaybackSyncState:
                 self.mic_enabled = bool(enabled)
             if volume is not None:
                 self.mic_volume = _clamp(_safe_float(volume, self.mic_volume), low=0.0, high=8.0)
+            if reverb is not None:
+                self.mic_reverb = _clamp(_safe_float(reverb, self.mic_reverb), low=0.0, high=1.0)
+            if echo is not None:
+                self.mic_echo = _clamp(_safe_float(echo, self.mic_echo), low=0.0, high=1.0)
+            if autotune is not None:
+                self.mic_autotune = _clamp(_safe_float(autotune, self.mic_autotune), low=0.0, high=1.0)
             if exclusive is not None:
                 self.mic_exclusive = bool(exclusive)
             if input_device is not _UNSET:
