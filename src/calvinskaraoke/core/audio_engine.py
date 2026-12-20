@@ -16,6 +16,7 @@ import numpy as np
 from scipy.signal import lfilter
 
 from core.sync_state import _UNSET, PayloadBuilder, PlaybackSyncState
+from core.vocal_fx import VocalEffectsProcessor
 
 if sys.platform.startswith("linux"):
     os.environ.setdefault("PIPEWIRE_LATENCY", "128/48000")
@@ -455,6 +456,9 @@ class NativeAudioEngine:
         self._target_inst_vol: float = 1.0
         self._target_voc_vol: float = 1.0
         self._target_mic_vol: float = 1.5
+        self._target_mic_reverb: float = 0.0
+        self._target_mic_echo: float = 0.0
+        self._target_mic_autotune: float = 0.0
         self._mic_enabled: bool = False
         self._input_device: int | None = None
         self._output_device: int | None = None
@@ -477,6 +481,7 @@ class NativeAudioEngine:
         self._mic_ring_pos: int = 0
         self._bridge_ring = _MicBridgeRing(capacity=_BRIDGE_RING_SIZE)
         self._mic_hp_zi = np.zeros(1, dtype=np.float32)
+        self._vocal_fx = VocalEffectsProcessor(sample_rate=self._sample_rate)
         self._in_xruns: int = 0
         self._out_xruns: int = 0
         self._mic_peak: float = 0.0
@@ -787,6 +792,9 @@ class NativeAudioEngine:
         self._output_device = snapshot.get("micOutputDevice")
         self._mic_enabled = bool(snapshot.get("micEnabled", False))
         self._target_mic_vol = float(snapshot.get("micVolume", 1.5))
+        self._target_mic_reverb = float(snapshot.get("micReverb", 0.0))
+        self._target_mic_echo = float(snapshot.get("micEcho", 0.0))
+        self._target_mic_autotune = float(snapshot.get("micAutotune", 0.0))
         self._target_inst_vol = float(snapshot.get("instrumentalVolume", 1.0))
         self._target_voc_vol = float(snapshot.get("vocalsVolume", 1.0))
         self.on_state_change(snapshot)
@@ -886,6 +894,7 @@ class NativeAudioEngine:
                 pass
         self._bridge_ring.reset()
         self._mic_hp_zi = np.zeros(1, dtype=np.float32)
+        self._vocal_fx.reset()
 
     def _resolve_device_id(
         self,
@@ -954,6 +963,7 @@ class NativeAudioEngine:
         self._hostapi_index = api_idx
         self._hostapi_name = api_name
         self._sample_rate = samplerate
+        self._vocal_fx.set_sample_rate(samplerate)
         self._blocksize = blocksize
         self._out_channels = out_channels
         self._has_input = has_input
@@ -1260,6 +1270,9 @@ class NativeAudioEngine:
         self._target_inst_vol = float(snapshot.get("instrumentalVolume", 1.0))
         self._target_voc_vol = float(snapshot.get("vocalsVolume", 1.0))
         self._target_mic_vol = float(snapshot.get("micVolume", 1.5))
+        self._target_mic_reverb = float(snapshot.get("micReverb", 0.0))
+        self._target_mic_echo = float(snapshot.get("micEcho", 0.0))
+        self._target_mic_autotune = float(snapshot.get("micAutotune", 0.0))
         self._mic_enabled = bool(snapshot.get("micEnabled", False))
 
         song_id = snapshot.get("songId")
@@ -1441,12 +1454,22 @@ class NativeAudioEngine:
             target_mic = self._target_mic_vol if self._mic_enabled else 0.0
             cur_mic = self._cur_mic_gain
             if cur_mic > 1e-5 or target_mic > 1e-5:
+                mic_fx = self._vocal_fx.process(
+                    mic_mono,
+                    reverb=self._target_mic_reverb,
+                    echo=self._target_mic_echo,
+                    autotune=self._target_mic_autotune,
+                )
                 if abs(cur_mic - target_mic) > 1e-4:
                     mic_ramp = np.linspace(cur_mic, target_mic, frames, dtype=np.float32)
-                    mix += (mic_mono * mic_ramp)[:, None]
+                    mix += (mic_fx * mic_ramp)[:, None]
                 else:
-                    mix += (mic_mono * np.float32(target_mic))[:, None]
+                    mix += (mic_fx * np.float32(target_mic))[:, None]
                 self._cur_mic_gain = target_mic
+            else:
+                if cur_mic > 1e-5:
+                    self._vocal_fx.reset()
+                    self._cur_mic_gain = 0.0
 
         outdata[:] = soft_limit(mix)
 
