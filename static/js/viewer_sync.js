@@ -21,6 +21,7 @@
         const onStateChange = typeof opts.onStateChange === 'function' ? opts.onStateChange : () => {};
         const onRender = typeof opts.onRender === 'function' ? opts.onRender : () => {};
         const onDebug = typeof opts.onDebug === 'function' ? opts.onDebug : () => {};
+        const onMicTelemetry = typeof opts.onMicTelemetry === 'function' ? opts.onMicTelemetry : () => {};
         const nowFn = opts.nowImpl || (() => Date.now());
 
         let state = null;
@@ -165,6 +166,11 @@
             eventSource.addEventListener('tick', (ev) => {
                 try {
                     applySnapshot(JSON.parse(ev.data), 'tick');
+                } catch (e) {}
+            });
+            eventSource.addEventListener('mic', (ev) => {
+                try {
+                    onMicTelemetry(JSON.parse(ev.data));
                 } catch (e) {}
             });
             eventSource.onerror = () => {

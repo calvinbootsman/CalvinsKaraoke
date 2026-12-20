@@ -61,6 +61,8 @@
         .pill-viewer-on { background: rgba(20, 83, 45, 0.85); color: #bbf7d0; border: 1px solid #22c55e; }
         .pill-viewer-off { background: rgba(120, 53, 15, 0.85); color: #fde68a; border: 1px solid #f59e0b; }
         .pill-sync { background: rgba(30, 41, 59, 0.9); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+        .pill-audio-native { background: rgba(20, 83, 45, 0.85); color: #bbf7d0; border: 1px solid #22c55e; }
+        .pill-audio-browser { background: rgba(120, 53, 15, 0.85); color: #fde68a; border: 1px solid #f59e0b; }
 
         .btn {
             border: 1px solid rgba(148, 163, 184, 0.35);
@@ -129,20 +131,119 @@
 
         .sliders {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 14px;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px 16px;
         }
         .slider-group label {
             display: flex;
+            align-items: center;
             justify-content: space-between;
             color: #cbd5e1;
             font-size: 0.82rem;
             margin-bottom: 4px;
+            gap: 8px;
+        }
+        .slider-label-left {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
         .slider-group input[type="range"] {
             width: 100%;
             cursor: pointer;
         }
+        .mic-toggle {
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            border-radius: 999px;
+            background: #334155;
+            color: #e2e8f0;
+            padding: 1px 8px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: background 0.12s ease, border-color 0.12s ease;
+        }
+        .mic-toggle.on {
+            background: #15803d;
+            border-color: #4ade80;
+            color: #f0fdf4;
+        }
+        .mic-toggle:hover { filter: brightness(1.1); }
+        .mic-meter {
+            height: 4px;
+            width: 100%;
+            border-radius: 999px;
+            background: rgba(51, 65, 85, 0.8);
+            overflow: hidden;
+            margin-top: 4px;
+        }
+        .mic-meter-fill {
+            height: 100%;
+            width: 0%;
+            background: #22c55e;
+            transition: width 0.05s linear, background-color 0.1s ease;
+        }
+        .audio-settings {
+            margin-top: 12px;
+            border-top: 1px solid rgba(148, 163, 184, 0.2);
+            padding-top: 10px;
+            font-size: 0.82rem;
+            color: #cbd5e1;
+        }
+        .audio-settings summary {
+            cursor: pointer;
+            font-weight: 600;
+            color: #e2e8f0;
+            user-select: none;
+        }
+        .audio-settings-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px 14px;
+            margin-top: 10px;
+        }
+        .field-group label {
+            display: block;
+            color: #94a3b8;
+            font-size: 0.76rem;
+            margin-bottom: 3px;
+        }
+        .field-group select {
+            width: 100%;
+            background: #0f172a;
+            color: #f8fafc;
+            border: 1px solid rgba(148, 163, 184, 0.4);
+            border-radius: 6px;
+            padding: 5px 8px;
+            font-size: 0.8rem;
+        }
+        .audio-settings-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-top: 10px;
+            flex-wrap: wrap;
+        }
+        .checkbox-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: #cbd5e1;
+            font-size: 0.8rem;
+            cursor: pointer;
+        }
+        .btn-sm {
+            padding: 4px 10px;
+            font-size: 0.76rem;
+        }
+        .audio-error {
+            margin-top: 6px;
+            font-size: 0.76rem;
+            color: #fcd34d;
+            display: none;
+        }
+        .audio-error.visible { display: block; }
     </style>
 </head>
 <body>
@@ -153,6 +254,7 @@
                 <div class="badges">
                     <span id="statusBadge" class="pill pill-idle">Idle</span>
                     <span id="viewerBadge" class="pill pill-viewer-off">○ Viewer Closed</span>
+                    <span id="audioBadge" class="pill pill-audio-browser">Audio: Browser</span>
                     <span id="syncBadge" class="pill pill-sync">Sync: —</span>
                 </div>
             </div>
@@ -182,10 +284,44 @@
                 <input id="vocVol" type="range" min="0" max="100" value="100" />
             </div>
             <div class="slider-group">
+                <label>
+                    <span class="slider-label-left">
+                        <span>Microphone</span>
+                        <button id="micToggleBtn" class="mic-toggle" type="button">Muted</button>
+                    </span>
+                    <span id="micVolVal">150%</span>
+                </label>
+                <input id="micVol" type="range" min="0" max="800" value="150" />
+                <div class="mic-meter"><div id="micMeterFill" class="mic-meter-fill"></div></div>
+            </div>
+            <div class="slider-group">
                 <label><span>Tick Threshold</span><span id="confVal">50%</span></label>
                 <input id="confSlider" type="range" min="0" max="100" value="50" />
             </div>
         </div>
+
+        <details id="audioSettingsDrawer" class="audio-settings">
+            <summary>Audio &amp; Microphone Settings</summary>
+            <div class="audio-settings-grid">
+                <div class="field-group">
+                    <label for="micInputSelect">Microphone Input</label>
+                    <select id="micInputSelect"><option value="default">System Default</option></select>
+                </div>
+                <div class="field-group">
+                    <label for="micOutputSelect">Speaker / Headphone Output</label>
+                    <select id="micOutputSelect"><option value="default">System Default</option></select>
+                </div>
+            </div>
+            <div class="audio-settings-row">
+                <label id="exclusiveRow" class="checkbox-label">
+                    <input id="exclusiveCheckbox" type="checkbox" />
+                    <span>Low-latency Exclusive mode (Windows &lt;10 ms)</span>
+                </label>
+                <button id="refreshDevicesBtn" class="btn btn-sm" type="button">Refresh Devices</button>
+            </div>
+            <div id="audioHealthText" style="margin-top:6px;font-size:0.75rem;color:#94a3b8;">Input: — · 0 xruns · 0 underflows</div>
+            <div id="audioErrorText" class="audio-error"></div>
+        </details>
 
         <audio id="instrumentalAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
         <audio id="vocalsAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
@@ -197,6 +333,7 @@
         const songTitleEl = document.getElementById('songTitle');
         const statusBadgeEl = document.getElementById('statusBadge');
         const viewerBadgeEl = document.getElementById('viewerBadge');
+        const audioBadgeEl = document.getElementById('audioBadge');
         const syncBadgeEl = document.getElementById('syncBadge');
         const openViewerBtn = document.getElementById('openViewerBtn');
         const warningBannerEl = document.getElementById('warningBanner');
@@ -209,8 +346,20 @@
         const instVolVal = document.getElementById('instVolVal');
         const vocVol = document.getElementById('vocVol');
         const vocVolVal = document.getElementById('vocVolVal');
+        const micToggleBtn = document.getElementById('micToggleBtn');
+        const micVol = document.getElementById('micVol');
+        const micVolVal = document.getElementById('micVolVal');
+        const micMeterFill = document.getElementById('micMeterFill');
         const confSlider = document.getElementById('confSlider');
         const confVal = document.getElementById('confVal');
+        const audioSettingsDrawer = document.getElementById('audioSettingsDrawer');
+        const micInputSelect = document.getElementById('micInputSelect');
+        const micOutputSelect = document.getElementById('micOutputSelect');
+        const exclusiveRow = document.getElementById('exclusiveRow');
+        const exclusiveCheckbox = document.getElementById('exclusiveCheckbox');
+        const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+        const audioHealthText = document.getElementById('audioHealthText');
+        const audioErrorText = document.getElementById('audioErrorText');
         const instrumentalAudio = document.getElementById('instrumentalAudio');
         const vocalsAudio = document.getElementById('vocalsAudio');
 
@@ -255,12 +404,69 @@
 
         let draggingInst = false;
         let draggingVoc = false;
+        let draggingMic = false;
         let draggingConf = false;
+        let micEnabledLocal = false;
+        let lastMicSendAt = 0;
+        let lastInstSendAt = 0;
+        let lastVocSendAt = 0;
+
+        function populateSelect(selectEl, devices, selectedId) {
+            const current = selectedId === null || selectedId === undefined ? 'default' : String(selectedId);
+            selectEl.innerHTML = '';
+            const defOpt = document.createElement('option');
+            defOpt.value = 'default';
+            defOpt.textContent = 'System Default';
+            selectEl.appendChild(defOpt);
+            for (const dev of (devices || [])) {
+                const opt = document.createElement('option');
+                opt.value = String(dev.id);
+                opt.textContent = dev.isDefault ? `${dev.name} (Default)` : dev.name;
+                selectEl.appendChild(opt);
+            }
+            selectEl.value = current;
+            if (selectEl.value !== current) {
+                selectEl.value = 'default';
+            }
+        }
+
+        async function refreshAudioDevices() {
+            const data = await controller.fetchAudioDevices();
+            if (!data) return;
+            const state = controller.getState() || {};
+            populateSelect(micInputSelect, data.inputs || [], state.micInputDevice);
+            populateSelect(micOutputSelect, data.outputs || [], state.micOutputDevice);
+            exclusiveRow.style.display = data.exclusiveSupported ? 'inline-flex' : 'none';
+        }
 
         const controller = window.createKaraokeControlController({
             instrumentalAudio,
             vocalsAudio,
             setAudioVolumes: applyGainVolumes,
+            onMicTelemetry: (data) => {
+                const rms = Math.max(0, Number((data && data.rms) || 0));
+                const pct = Math.min(100, Math.round(rms * 500));
+                micMeterFill.style.width = `${pct}%`;
+                if (pct > 85) {
+                    micMeterFill.style.backgroundColor = '#ef4444';
+                } else if (pct > 60) {
+                    micMeterFill.style.backgroundColor = '#f59e0b';
+                } else {
+                    micMeterFill.style.backgroundColor = '#22c55e';
+                }
+                const peak = Math.max(0, Number((data && data.peak) ?? rms));
+                const dbStr = peak > 1e-5 ? `${(20 * Math.log10(peak)).toFixed(0)} dB` : '-∞ dB';
+                const h = (data && data.health) || {};
+                const xruns = Number(h.inXruns || 0) + Number(h.outXruns || 0);
+                const ufs = Number(h.bridgeUnderflows || 0);
+                if (xruns > 0 || ufs > 0) {
+                    audioHealthText.style.color = '#fcd34d';
+                    audioHealthText.textContent = `Input: ${dbStr} · ${xruns} xruns · ${ufs} underflows — try unchecking Exclusive mode`;
+                } else {
+                    audioHealthText.style.color = '#94a3b8';
+                    audioHealthText.textContent = `Input: ${dbStr} · 0 xruns · 0 underflows`;
+                }
+            },
             onWarning: (msg) => {
                 if (msg) {
                     warningBannerEl.textContent = msg;
@@ -312,6 +518,41 @@
                     openViewerBtn.textContent = 'Open Viewer';
                 }
 
+                const isNative = state.audioMode === 'native';
+                const backendLabel = String(state.audioBackend || (isNative ? 'Native' : 'Browser'));
+                const latText = state.audioLatencyMs !== null && state.audioLatencyMs !== undefined
+                    ? ` · ${Number(state.audioLatencyMs).toFixed(1)} ms`
+                    : '';
+                audioBadgeEl.className = 'pill ' + (isNative ? 'pill-audio-native' : 'pill-audio-browser');
+                audioBadgeEl.textContent = `Audio: ${backendLabel}${latText}`;
+
+                if (state.audioError) {
+                    audioErrorText.textContent = String(state.audioError);
+                    audioErrorText.classList.add('visible');
+                } else {
+                    audioErrorText.textContent = '';
+                    audioErrorText.classList.remove('visible');
+                }
+
+                micEnabledLocal = !!state.micEnabled;
+                micToggleBtn.textContent = micEnabledLocal ? 'On' : 'Muted';
+                micToggleBtn.classList.toggle('on', micEnabledLocal);
+                micToggleBtn.disabled = isNative && !state.audioHasInput;
+
+                exclusiveCheckbox.checked = !!state.micExclusive;
+                if (state.micInputDevice !== undefined) {
+                    const desiredIn = state.micInputDevice === null ? 'default' : String(state.micInputDevice);
+                    if (micInputSelect.value !== desiredIn && Array.from(micInputSelect.options).some(o => o.value === desiredIn)) {
+                        micInputSelect.value = desiredIn;
+                    }
+                }
+                if (state.micOutputDevice !== undefined) {
+                    const desiredOut = state.micOutputDevice === null ? 'default' : String(state.micOutputDevice);
+                    if (micOutputSelect.value !== desiredOut && Array.from(micOutputSelect.options).some(o => o.value === desiredOut)) {
+                        micOutputSelect.value = desiredOut;
+                    }
+                }
+
                 if (connected) {
                     const inSync = Number(state.viewerAckVersion || 0) >= Number(state.version || 0) - 1;
                     syncBadgeEl.textContent = inSync ? `Sync: OK (v${state.viewerAckVersion})` : `Syncing… (v${state.viewerAckVersion}/${state.version})`;
@@ -334,6 +575,11 @@
                     const v = Math.round(Number(state.vocalsVolume ?? 1) * 100);
                     vocVol.value = String(v);
                     vocVolVal.textContent = `${v}%`;
+                }
+                if (!draggingMic) {
+                    const v = Math.round(Number(state.micVolume ?? 1.5) * 100);
+                    micVol.value = String(v);
+                    micVolVal.textContent = `${v}%`;
                 }
                 if (!draggingConf) {
                     const v = Math.round(Number(state.confidenceThreshold ?? 0.5) * 100);
@@ -359,10 +605,18 @@
 
         instVol.addEventListener('input', () => {
             draggingInst = true;
-            ensureWebAudio();
             const v = Number(instVol.value);
             instVolVal.textContent = `${v}%`;
-            applyGainVolumes(v / 100, Number(vocVol.value) / 100);
+            if (controller.isNativeAudio()) {
+                const now = Date.now();
+                if (now - lastInstSendAt >= 35) {
+                    lastInstSendAt = now;
+                    controller.setVolumes(v / 100, undefined);
+                }
+            } else {
+                ensureWebAudio();
+                applyGainVolumes(v / 100, Number(vocVol.value) / 100);
+            }
         });
         instVol.addEventListener('change', () => {
             draggingInst = false;
@@ -371,14 +625,61 @@
 
         vocVol.addEventListener('input', () => {
             draggingVoc = true;
-            ensureWebAudio();
             const v = Number(vocVol.value);
             vocVolVal.textContent = `${v}%`;
-            applyGainVolumes(Number(instVol.value) / 100, v / 100);
+            if (controller.isNativeAudio()) {
+                const now = Date.now();
+                if (now - lastVocSendAt >= 35) {
+                    lastVocSendAt = now;
+                    controller.setVolumes(undefined, v / 100);
+                }
+            } else {
+                ensureWebAudio();
+                applyGainVolumes(Number(instVol.value) / 100, v / 100);
+            }
         });
         vocVol.addEventListener('change', () => {
             draggingVoc = false;
             controller.setVolumes(undefined, Number(vocVol.value) / 100);
+        });
+
+        micToggleBtn.addEventListener('click', () => {
+            const next = !micEnabledLocal;
+            micEnabledLocal = next;
+            micToggleBtn.textContent = next ? 'On' : 'Muted';
+            micToggleBtn.classList.toggle('on', next);
+            controller.setMicSettings({ enabled: next });
+        });
+
+        micVol.addEventListener('input', () => {
+            draggingMic = true;
+            const v = Number(micVol.value);
+            micVolVal.textContent = `${v}%`;
+            const now = Date.now();
+            if (now - lastMicSendAt >= 35) {
+                lastMicSendAt = now;
+                controller.setMicSettings({ volume: v / 100 });
+            }
+        });
+        micVol.addEventListener('change', () => {
+            draggingMic = false;
+            controller.setMicSettings({ volume: Number(micVol.value) / 100 });
+        });
+
+        micInputSelect.addEventListener('change', () => {
+            const val = micInputSelect.value === 'default' ? null : Number(micInputSelect.value);
+            controller.setMicSettings({ inputDevice: val });
+        });
+        micOutputSelect.addEventListener('change', () => {
+            const val = micOutputSelect.value === 'default' ? null : Number(micOutputSelect.value);
+            controller.setMicSettings({ outputDevice: val });
+        });
+        exclusiveCheckbox.addEventListener('change', () => {
+            controller.setMicSettings({ exclusive: exclusiveCheckbox.checked });
+        });
+        refreshDevicesBtn.addEventListener('click', () => refreshAudioDevices());
+        audioSettingsDrawer.addEventListener('toggle', () => {
+            if (audioSettingsDrawer.open) refreshAudioDevices();
         });
 
         confSlider.addEventListener('input', () => {
@@ -393,6 +694,7 @@
         });
 
         controller.start();
+        refreshAudioDevices();
     </script>
 </body>
 </html>

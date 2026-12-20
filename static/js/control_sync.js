@@ -33,6 +33,7 @@
         const onWarning = typeof opts.onWarning === 'function' ? opts.onWarning : () => {};
         const onAudioBlocked = typeof opts.onAudioBlocked === 'function' ? opts.onAudioBlocked : () => {};
         const onAudioLoad = typeof opts.onAudioLoad === 'function' ? opts.onAudioLoad : () => {};
+        const onMicTelemetry = typeof opts.onMicTelemetry === 'function' ? opts.onMicTelemetry : () => {};
 
         const instrumentalAudio = opts.instrumentalAudio || null;
         const vocalsAudio = opts.vocalsAudio || null;
@@ -63,6 +64,11 @@
         function getEffectiveViewerConnected() {
             if (state && state.viewerConnected) return true;
             return getPopupOpen();
+        }
+
+        function isNativeAudio(targetState) {
+            const s = targetState || state;
+            return !!(s && s.audioMode === 'native');
         }
 
         function emitState() {
@@ -172,43 +178,63 @@
             const songChanged = Number(nextState.songVersion || 0) !== lastSongVersion;
             const seekChanged = Number(nextState.seekVersion || 0) !== lastSeekVersion;
 
+            const native = isNativeAudio(nextState);
+
             if (songChanged) {
                 lastSongVersion = Number(nextState.songVersion || 0);
                 const song = nextState.song || null;
-                if (instrumentalAudio) {
-                    const instUrl = song && song.instrumentalUrl ? String(song.instrumentalUrl) : '';
-                    if (instrumentalAudio.src !== instUrl) {
-                        instrumentalAudio.src = instUrl;
-                        if (typeof instrumentalAudio.load === 'function') {
-                            try { instrumentalAudio.load(); } catch (e) {}
+                if (!native) {
+                    if (instrumentalAudio) {
+                        const instUrl = song && song.instrumentalUrl ? String(song.instrumentalUrl) : '';
+                        if (instrumentalAudio.src !== instUrl) {
+                            instrumentalAudio.src = instUrl;
+                            if (typeof instrumentalAudio.load === 'function') {
+                                try { instrumentalAudio.load(); } catch (e) {}
+                            }
                         }
                     }
-                }
-                if (vocalsAudio) {
-                    const vocUrl = song && song.vocalsUrl ? String(song.vocalsUrl) : '';
-                    if (vocalsAudio.src !== vocUrl) {
-                        vocalsAudio.src = vocUrl;
-                        if (typeof vocalsAudio.load === 'function') {
-                            try { vocalsAudio.load(); } catch (e) {}
+                    if (vocalsAudio) {
+                        const vocUrl = song && song.vocalsUrl ? String(song.vocalsUrl) : '';
+                        if (vocalsAudio.src !== vocUrl) {
+                            vocalsAudio.src = vocUrl;
+                            if (typeof vocalsAudio.load === 'function') {
+                                try { vocalsAudio.load(); } catch (e) {}
+                            }
                         }
                     }
+                } else {
+                    pauseAudioElements();
                 }
                 onAudioLoad(song);
             }
 
-            applyVolumesFromState(nextState);
+            if (!native) {
+                applyVolumesFromState(nextState);
+            }
 
             if ((songChanged || seekChanged) && !isSeeking) {
                 lastSeekVersion = Number(nextState.seekVersion || 0);
                 const targetTime = Number(nextState.effectivePosition ?? nextState.position ?? 0);
-                seekAudioElements(targetTime);
+                if (!native) {
+                    seekAudioElements(targetTime);
+                }
                 onTimeUpdate(targetTime, Number(nextState.duration || 0));
             } else if (source === 'tick' && !isSeeking) {
                 const targetTime = Number(nextState.effectivePosition ?? nextState.position ?? 0);
                 onTimeUpdate(targetTime, Number(nextState.duration || 0));
             }
 
-            if (nextState.status === 'playing' && nextState.song) {
+            if (native) {
+                pauseAudioElements();
+                onAudioBlocked(false);
+                if (!popupBlocked) {
+                    onWarning('');
+                }
+                if (!isSeeking) {
+                    const targetTime = Number(nextState.effectivePosition ?? nextState.position ?? 0);
+                    onTimeUpdate(targetTime, Number(nextState.duration || 0));
+                }
+            } else if (nextState.status === 'playing' && nextState.song) {
                 onWarning('');
                 onAudioBlocked(false);
                 if (instrumentalAudio && instrumentalAudio.paused !== false) {
@@ -251,28 +277,33 @@
             if (!getEffectiveViewerConnected()) {
                 openOrFocusViewer();
             }
-            // Start / unlock audio synchronously within the user gesture handler when possible
-            if (instrumentalAudio && instrumentalAudio.src && typeof instrumentalAudio.play === 'function') {
-                try {
-                    const p = instrumentalAudio.play();
-                    if (p && typeof p.catch === 'function') {
-                        p.catch(() => {});
-                    }
-                } catch (e) {}
-            }
-            if (vocalsAudio && vocalsAudio.src && typeof vocalsAudio.play === 'function') {
-                try {
-                    const vp = vocalsAudio.play();
-                    if (vp && typeof vp.catch === 'function') {
-                        vp.catch(() => {});
-                    }
-                } catch (e) {}
+            // Start / unlock browser audio synchronously within the user gesture handler when in browser mode
+            if (!isNativeAudio()) {
+                if (instrumentalAudio && instrumentalAudio.src && typeof instrumentalAudio.play === 'function') {
+                    try {
+                        const p = instrumentalAudio.play();
+                        if (p && typeof p.catch === 'function') {
+                            p.catch(() => {});
+                        }
+                    } catch (e) {}
+                }
+                if (vocalsAudio && vocalsAudio.src && typeof vocalsAudio.play === 'function') {
+                    try {
+                        const vp = vocalsAudio.play();
+                        if (vp && typeof vp.catch === 'function') {
+                            vp.catch(() => {});
+                        }
+                    } catch (e) {}
+                }
             }
             return sendCommand('play');
         }
 
         async function togglePlayPauseFromUserGesture() {
             if (state && state.status === 'playing') {
+                if (isNativeAudio()) {
+                    return sendCommand('pause', {});
+                }
                 const pos = instrumentalAudio ? Number(instrumentalAudio.currentTime || 0) : undefined;
                 pauseAudioElements();
                 return sendCommand('pause', pos !== undefined ? { position: pos } : {});
@@ -281,6 +312,9 @@
         }
 
         async function pause() {
+            if (isNativeAudio()) {
+                return sendCommand('pause', {});
+            }
             const pos = instrumentalAudio ? Number(instrumentalAudio.currentTime || 0) : undefined;
             pauseAudioElements();
             return sendCommand('pause', pos !== undefined ? { position: pos } : {});
@@ -318,8 +352,8 @@
             return sendCommand('set_confidence', { value: clamp(value, 0, 1) });
         }
 
-        async function setVolumes(instrumental, vocals) {
-            if (setAudioVolumes) {
+        async function setVolumes(instrumental, vocals, mic) {
+            if (setAudioVolumes && !isNativeAudio()) {
                 setAudioVolumes(
                     instrumental !== undefined ? clamp(instrumental, 0, 1) : (state ? state.instrumentalVolume : 1),
                     vocals !== undefined ? clamp(vocals, 0, 1) : (state ? state.vocalsVolume : 1)
@@ -328,11 +362,31 @@
             const body = {};
             if (instrumental !== undefined) body.instrumental = clamp(instrumental, 0, 1);
             if (vocals !== undefined) body.vocals = clamp(vocals, 0, 1);
+            if (mic !== undefined) body.mic = clamp(mic, 0, 8);
             return sendCommand('set_volumes', body);
         }
 
+        async function setMicSettings(patch) {
+            const body = Object.assign({}, patch || {});
+            if (body.volume !== undefined) {
+                body.volume = clamp(body.volume, 0, 8);
+            }
+            return sendCommand('set_mic', body);
+        }
+
+        async function fetchAudioDevices() {
+            if (!fetchFn) return null;
+            try {
+                const resp = await fetchFn(url('/api/audio/devices'), { cache: 'no-store' });
+                if (!resp || !resp.ok) return null;
+                return await resp.json();
+            } catch (err) {
+                return null;
+            }
+        }
+
         async function reportAudioTime(force) {
-            if (destroyed || isSeeking || !instrumentalAudio || !state || !state.song) return;
+            if (destroyed || isSeeking || isNativeAudio() || !instrumentalAudio || !state || !state.song) return;
             const now = Date.now();
             if (!force && (now - lastReportedAt) < 350) return;
             lastReportedAt = now;
@@ -399,6 +453,12 @@
                     applyServerState(data, 'ack');
                 } catch (e) {}
             });
+            eventSource.addEventListener('mic', (ev) => {
+                try {
+                    const data = JSON.parse(ev.data);
+                    onMicTelemetry(data);
+                } catch (e) {}
+            });
             eventSource.onerror = () => {
                 // EventSource automatically retries; keep state intact
             };
@@ -457,8 +517,11 @@
             commitScrub,
             setConfidenceThreshold,
             setVolumes,
+            setMicSettings,
+            fetchAudioDevices,
             openOrFocusViewer,
             reportAudioTime,
+            isNativeAudio,
             getState: () => state,
             isSeeking: () => isSeeking,
             getPopupOpen,

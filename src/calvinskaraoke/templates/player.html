@@ -133,6 +133,7 @@
         let currentConfidenceThreshold = 0.5;
         let currentSongTitle = null;
         let pitchData = [];
+        let usingNativeMic = false;
 
         const lyricWindow = window.createKaraokeLyricWindow({
             lyricsEl,
@@ -229,8 +230,31 @@
             return frequency;
         }
 
+        function stopBrowserMicTracking() {
+            if (micState.rafId) {
+                cancelAnimationFrame(micState.rafId);
+                micState.rafId = null;
+            }
+            if (micState.stream) {
+                micState.stream.getTracks().forEach((track) => track.stop());
+                micState.stream = null;
+            }
+            if (micState.audioContext) {
+                micState.audioContext.close().catch(() => {});
+                micState.audioContext = null;
+            }
+            micState.analyser = null;
+            micState.initialized = false;
+            if (!usingNativeMic) {
+                micState.active = false;
+                micState.volumeRms = 0;
+                micState.frequencyHz = 0;
+                micState.note = '';
+            }
+        }
+
         async function initMicrophonePitchTracking() {
-            if (micState.initialized) return;
+            if (usingNativeMic || micState.initialized) return;
             micState.initialized = true;
             if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
                 writeDebug('micUnsupported');
@@ -481,7 +505,30 @@
                 if (snapshot.confidenceThreshold !== undefined) {
                     currentConfidenceThreshold = Number(snapshot.confidenceThreshold);
                 }
+                const nativeMicAvailable = snapshot.audioMode === 'native' && !!snapshot.audioHasInput;
+                if (nativeMicAvailable) {
+                    if (!usingNativeMic) {
+                        usingNativeMic = true;
+                        stopBrowserMicTracking();
+                        micState.active = true;
+                        writeDebug('micMode', { mode: 'native', backend: snapshot.audioBackend });
+                    }
+                } else {
+                    if (usingNativeMic) {
+                        usingNativeMic = false;
+                        micState.active = false;
+                        writeDebug('micMode', { mode: 'browser' });
+                    }
+                    initMicrophonePitchTracking();
+                }
                 updateBadge(snapshot.status);
+            },
+            onMicTelemetry: (data) => {
+                if (!usingNativeMic || !data) return;
+                micState.active = true;
+                micState.volumeRms = Number(data.rms || 0);
+                micState.frequencyHz = Number(data.frequencyHz || 0);
+                micState.note = String(data.note || '');
             },
             onRender: (currentTime) => {
                 timeLabelEl.textContent = formatTime(currentTime);
@@ -499,15 +546,12 @@
 
         function handleClose() {
             viewerController.destroy(true);
-            if (micState.rafId) cancelAnimationFrame(micState.rafId);
-            if (micState.stream) micState.stream.getTracks().forEach((track) => track.stop());
-            if (micState.audioContext) micState.audioContext.close().catch(() => {});
+            stopBrowserMicTracking();
         }
 
         window.addEventListener('beforeunload', handleClose);
         window.addEventListener('pagehide', handleClose);
 
-        initMicrophonePitchTracking();
         viewerController.start();
         writeDebug('playerReady');
     </script>
