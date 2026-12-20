@@ -8,20 +8,20 @@ Just find a song on YouTube, add it to your queue, and let the app do the rest. 
 
 ## ✨ What makes it cool?
 
-![Singing interface](images/pop_up_window.png)
+![Singing interface](static/images/pop_up_window.png)
 
 * **Just Paste a Link:** Pop in a YouTube URL and the app downloads the audio automatically.
 * **Mix Your Own Tracks:** Because we use AI (Demucs) to separate the vocals and the instruments into different tracks, you can mix exactly how much of each you want! Sometimes when you're singing karaoke, you might just want less of the original vocals without removing them completely to help you stay on track—now you can dial in the perfect mix.
 * **Live Pitch Feedback:** It extracts the exact pitch of the original singer and puts it on screen. As you sing into your mic, you'll see your own pitch line right next to it so you can see how well you're doing. 
-* **Auto-Synced Lyrics:** It scours the web for the `.lrc` file of your song so the words light up perfectly in time with the music.
+* **Auto-Synced Lyrics:** It fetches `.lrc` lyrics from multiple providers, checks them against a Whisper transcription of the isolated vocals, and automatically applies a timing offset when needed so the words line up with the music.
 * **Dual-Screen Friendly:** You can pop out the actual karaoke player into its own window. This is perfect for putting the lyrics on a TV while you manage the queue on your laptop.
-* **No Waiting Around:** You can play songs from your library while your new YouTube links are downloading and processing in the background.
+* **No Waiting Around:** New YouTube links download and process in the background with live progress bars, so you can keep playing songs from your library while you wait.
 
 ---
 
 ## 🚀 How to set it up
 
-**What you need:** Python 3.10 or newer. *(Highly recommended: A decent GPU. The AI vocal removal takes a long time if you're only using a CPU!)*
+**What you need:** Python 3.10 or newer. *(Highly recommended: An NVIDIA GPU with CUDA—Demucs, Whisper, and `torchcrepe` are much slower on CPU! You may also need `ffmpeg` installed and on your `PATH` for audio processing.)*
 
 **1. Download the app**
 ```bash
@@ -29,42 +29,59 @@ git clone https://github.com/calvinbootsman/CalvinsKaraoke.git
 cd CalvinsKaraoke
 ```
 
-**2. Install the requirements**
-*(Note: If you have an NVIDIA GPU, make sure you install PyTorch with CUDA support first!)*
+**2. Create a virtual environment and install requirements**
+*(Note: If you have an NVIDIA GPU, install PyTorch with CUDA support first!)*
 ```bash
+python -m venv .venv
+# Windows (PowerShell):
+.\.venv\Scripts\Activate.ps1
+# macOS / Linux:
+# source .venv/bin/activate
+
 pip install -r requirements.txt
+pip install streamlit-keyup pandas
 ```
+*(Note: `streamlit-keyup` and `pandas` are used by the app even though `st-keyup` is currently commented out in `requirements.txt`. Synced lyrics support is vendored directly under `src/calvinskaraoke/libs/syncedlyrics`.)*
 
 **3. Start it up!**
-Because of how browsers handle audio files, we need to run two quick commands in two separate terminal windows.
+Run this command from the **repository root** (important because the app reads and writes `./data/music` and `./data/separated` relative to the working directory):
 
-*Terminal 1 (This handles serving the music files):*
 ```bash
-python music/cors_server.py
+streamlit run src/calvinskaraoke/app.py --server.port 2000
 ```
 
-*Terminal 2 (This runs the actual app):*
-```bash
-streamlit run app.py
+On Windows PowerShell, without activating the virtual environment first:
+```powershell
+.\.venv\Scripts\python.exe -m streamlit run src/calvinskaraoke/app.py --server.port 2000
 ```
+
+Then open **http://localhost:2000** in your browser. *(You can omit `--server.port 2000` to use Streamlit's default port `8501`. The built-in CORS media server starts automatically—you no longer need a separate `cors_server.py` terminal!)*
+
+> **VS Code tip:** `.vscode/launch.json` runs the currently open file with Streamlit on port `2000`. Open `src/calvinskaraoke/app.py` before launching the **Python:Streamlit** debug configuration.
 
 ---
 
 ## 🎮 How to use it
 
-1. **Add Songs:** Go to the "Process New Song" tab, paste a YouTube link, and hit Process. 
-2. **Manage your Library:** Check out the "Saved" tab to see everything you've downloaded. If a song is missing lyrics or pitch data, just hit "Reprocess" to fix it.
-3. **Queue it up:** Drag and drop songs into your Queue.
-4. **Sing!:** As soon as you interact with the player, the Karaoke Window will pop out. Grab a mic (make sure your browser has microphone permissions allowed), and start singing!
+1. **Add Songs:** Paste a YouTube video URL at the top of the page and click **Process**. Progress bars appear while the app downloads the audio, separates stems (`vocals.mp3` / `no_vocals.mp3`), extracts pitch (`pitch.csv`), and fetches/aligns lyrics (`song.lrc`).
+2. **Manage Your Library:** Under **Saved music**, use the live fuzzy search box and expand any song to:
+   * Edit and save the song title (renames its folder under `data/music/`).
+   * Search for alternative lyrics, preview them in the inline lyric player, shift timing with the **Lyrics Offset** slider, and save your changes.
+   * Check file status for stems, `pitch.csv`, and `song.lrc`, and click **Reprocess** to regenerate any missing file.
+   * Click **Add to queue**.
+3. **Queue it up:** In the **Song queue** panel on the right, drag and drop songs to reorder them, or use **↑**, **↓**, and **Remove**.
+4. **Sing!:** Use **Play / Pause**, **Stop**, and **Next Song** under **Playback controls**. Adjust **Instrumental Volume**, **Vocals Volume**, **Tick Threshold** (pitch confidence), and the seek bar directly in the player. Allow pop-ups and microphone access in your browser so the pop-out Karaoke Window can open and capture your pitch.
 
 ---
 
 ## 🛠️ Nerd Stuff (How it works under the hood)
 
-If you're curious about the tech stack:
-* **The UI:** Built with Streamlit for the main controls, and vanilla HTML/JS for the pop-out player. 
-* **The Brains:** Uses `yt-dlp` to download, `demucs` to remove vocals, `torchcrepe` to map the pitch, and `syncedlyrics` to find the words.
-* **The Bridge:** The main Streamlit app and the pop-out window talk to each other instantly using your browser's HTML5 `BroadcastChannel` and `LocalStorage`. No lag!
+* **The UI:** Streamlit (`src/calvinskaraoke/app.py` and `src/calvinskaraoke/ui/`) for controls, paired with a vanilla HTML/JS pop-out player (`src/calvinskaraoke/templates/player.html`, `src/calvinskaraoke/templates/bridge.html`, and `static/js/shared_lyrics.js`).
+* **Built-in Media Server:** `src/calvinskaraoke/core/server.py` starts a background `ThreadingHTTPServer` on `127.0.0.1` (random open port) to serve `data/music/` with CORS headers and HTTP byte-range support—no separate server process required.
+* **The Brains:** Uses `yt-dlp` to download, `demucs` (`mdx_extra`) to separate stems, `torchcrepe` to extract pitch, and `openai-whisper` (`base`) + the vendored `syncedlyrics` library (`src/calvinskaraoke/libs/syncedlyrics`) to pick and auto-offset lyrics.
+* **The Bridge:** The Streamlit control UI and pop-out karaoke window communicate via HTML5 `BroadcastChannel`, `postMessage`, and `localStorage`.
+* **Data Layout:** Processed songs live in `data/music/<song>/` (`source.*`, `vocals.mp3`, `no_vocals.mp3`, `pitch.csv`, `song.lrc`), and Demucs working output goes to `data/separated/`. Both are gitignored.
+* **Debugging:** Flip `DEBUG_ENABLED = True` in `src/calvinskaraoke/config.py` to show the playback debug expander.
 
 ---
 *Made with ❤️ for karaoke nights.*
