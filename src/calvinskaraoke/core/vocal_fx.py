@@ -340,9 +340,10 @@ class VocalEffectsProcessor:
 
         def _read_interp(delays: np.ndarray) -> np.ndarray:
             read_pos = (write_positions - delays) % cap
-            i0 = read_pos.astype(np.int32)
+            i0_raw = np.floor(read_pos).astype(np.int32)
+            frac = (read_pos - i0_raw.astype(np.float32)).astype(np.float32, copy=False)
+            i0 = i0_raw % cap
             i1 = (i0 + 1) % cap
-            frac = read_pos - i0.astype(np.float32)
             return ring[i0] * (np.float32(1.0) - frac) + ring[i1] * frac
 
         wet = _read_interp(d1) * w1 + _read_interp(d2) * w2

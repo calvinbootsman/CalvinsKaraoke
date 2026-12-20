@@ -95,6 +95,21 @@ class TestVocalEffects(unittest.TestCase):
         self.assertLess(fx._at_ratio, 0.99)
         self.assertGreater(fx._at_ratio, 0.95)
 
+    def test_autotune_wraparound_boundary_never_indexes_out_of_bounds(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        sig = (np.sin(2.0 * np.pi * 445.0 * np.arange(block, dtype=np.float32) / sr) * 0.4).astype(np.float32)
+        # Force write position right near ring wrap and phase right at tiny negative wrap
+        fx._at_write_pos = 16
+        fx._at_phase = 1e-7
+        fx._at_ratio = 1.0000001
+        fx._at_target_ratio = 1.0000001
+        for _ in range(200):
+            y = fx.process(sig, autotune=1.0)
+            self.assertEqual(y.shape, (block,))
+            self.assertTrue(np.all(np.isfinite(y)))
+
     def test_realtime_budget_all_effects_enabled(self) -> None:
         sr = 48000
         fx = VocalEffectsProcessor(sample_rate=sr)
