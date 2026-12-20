@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import time
 from typing import Any, Callable
@@ -9,6 +10,7 @@ PayloadBuilder = Callable[[str], tuple[dict[str, Any] | None, str | None]]
 
 _VALID_STATUSES = ("idle", "playing", "paused", "stopped")
 _VIEWER_HEARTBEAT_TIMEOUT_SECONDS = 8.0
+_UNSET: Any = object()
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
@@ -53,6 +55,19 @@ class PlaybackSyncState:
         self.instrumental_volume: float = 1.0
         self.vocals_volume: float = 1.0
 
+        # Native audio engine & microphone monitor settings/status
+        self.audio_mode: str = "browser"
+        self.mic_enabled: bool = False
+        self.mic_volume: float = 1.5
+        self.mic_exclusive: bool = sys.platform == "win32"
+        self.mic_input_device: int | None = None
+        self.mic_output_device: int | None = None
+        self.audio_backend: str = "Browser"
+        self.audio_latency_ms: float | None = None
+        self.audio_exclusive_active: bool = False
+        self.audio_has_input: bool = False
+        self.audio_error: str | None = None
+
         # Queue
         self.queue: list[str] = []
 
@@ -68,6 +83,8 @@ class PlaybackSyncState:
         # SSE subscribers: id -> (client_type, queue)
         self._next_sub_id: int = 1
         self._subscribers: dict[int, tuple[str, queue.Queue[tuple[str, dict[str, Any]] | None]]] = {}
+        # Non-blocking state change listeners (must not call back synchronously into PlaybackSyncState)
+        self._listeners: list[Callable[[dict[str, Any]], None]] = []
 
     # ------------------------------------------------------------------
     # Time & snapshot helpers
@@ -118,6 +135,17 @@ class PlaybackSyncState:
             "confidenceThreshold": round(self.confidence_threshold, 4),
             "instrumentalVolume": round(self.instrumental_volume, 4),
             "vocalsVolume": round(self.vocals_volume, 4),
+            "audioMode": self.audio_mode,
+            "micEnabled": self.mic_enabled,
+            "micVolume": round(self.mic_volume, 4),
+            "micExclusive": self.mic_exclusive,
+            "micInputDevice": self.mic_input_device,
+            "micOutputDevice": self.mic_output_device,
+            "audioBackend": self.audio_backend,
+            "audioLatencyMs": None if self.audio_latency_ms is None else round(self.audio_latency_ms, 1),
+            "audioExclusiveActive": self.audio_exclusive_active,
+            "audioHasInput": self.audio_has_input,
+            "audioError": self.audio_error,
             "queue": list(self.queue),
             "viewerConnected": self._viewer_connected_locked(current_now),
             "viewerAckVersion": self.viewer_ack_version,
@@ -196,11 +224,26 @@ class PlaybackSyncState:
                 except queue.Full:
                     pass
 
+    def add_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        """Register a non-blocking state listener. Listeners must not synchronously call back into PlaybackSyncState."""
+        with self._lock:
+            if callback not in self._listeners:
+                self._listeners.append(callback)
+
+    def remove_listener(self, callback: Callable[[dict[str, Any]], None]) -> None:
+        with self._lock:
+            self._listeners = [cb for cb in self._listeners if cb is not callback]
+
     def _commit_and_broadcast_locked(self, bump_version: bool = True) -> dict[str, Any]:
         if bump_version:
             self.version += 1
         snapshot = self._snapshot_locked()
         self._broadcast_locked("state", snapshot)
+        for listener in list(self._listeners):
+            try:
+                listener(snapshot)
+            except Exception:
+                pass
         return snapshot
 
     # ------------------------------------------------------------------
@@ -471,13 +514,86 @@ class PlaybackSyncState:
         self,
         instrumental: float | None = None,
         vocals: float | None = None,
+        mic: float | None = None,
     ) -> dict[str, Any]:
         with self._lock:
             if instrumental is not None:
                 self.instrumental_volume = _clamp(_safe_float(instrumental, self.instrumental_volume))
             if vocals is not None:
                 self.vocals_volume = _clamp(_safe_float(vocals, self.vocals_volume))
+            if mic is not None:
+                self.mic_volume = _clamp(_safe_float(mic, self.mic_volume), low=0.0, high=8.0)
             return self._commit_and_broadcast_locked(bump_version=True)
+
+    def set_mic_settings(
+        self,
+        *,
+        enabled: bool | None = None,
+        volume: float | None = None,
+        exclusive: bool | None = None,
+        input_device: Any = _UNSET,
+        output_device: Any = _UNSET,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if enabled is not None:
+                self.mic_enabled = bool(enabled)
+            if volume is not None:
+                self.mic_volume = _clamp(_safe_float(volume, self.mic_volume), low=0.0, high=8.0)
+            if exclusive is not None:
+                self.mic_exclusive = bool(exclusive)
+            if input_device is not _UNSET:
+                self.mic_input_device = None if input_device is None else int(input_device)
+            if output_device is not _UNSET:
+                self.mic_output_device = None if output_device is None else int(output_device)
+            return self._commit_and_broadcast_locked(bump_version=True)
+
+    def set_audio_engine_status(
+        self,
+        *,
+        mode: str | None = None,
+        backend: str | None = None,
+        latency_ms: Any = _UNSET,
+        exclusive_active: bool | None = None,
+        has_input: bool | None = None,
+        error: Any = _UNSET,
+    ) -> dict[str, Any]:
+        with self._lock:
+            if mode is not None and mode in ("native", "browser"):
+                self.audio_mode = mode
+            if backend is not None:
+                self.audio_backend = str(backend)
+            if latency_ms is not _UNSET:
+                self.audio_latency_ms = None if latency_ms is None else _safe_float(latency_ms, 0.0)
+            if exclusive_active is not None:
+                self.audio_exclusive_active = bool(exclusive_active)
+            if has_input is not None:
+                self.audio_has_input = bool(has_input)
+            if error is not _UNSET:
+                self.audio_error = None if error is None else str(error)
+            return self._commit_and_broadcast_locked(bump_version=True)
+
+    def broadcast_mic_telemetry(
+        self,
+        *,
+        rms: float,
+        frequency_hz: float,
+        note: str,
+        peak: float | None = None,
+        health: dict[str, Any] | None = None,
+    ) -> None:
+        with self._lock:
+            if not self._subscribers:
+                return
+            payload: dict[str, Any] = {
+                "rms": round(max(0.0, _safe_float(rms, 0.0)), 5),
+                "frequencyHz": round(max(0.0, _safe_float(frequency_hz, 0.0)), 2),
+                "note": str(note or ""),
+            }
+            if peak is not None:
+                payload["peak"] = round(max(0.0, _safe_float(peak, 0.0)), 5)
+            if isinstance(health, dict):
+                payload["health"] = dict(health)
+            self._broadcast_locked("mic", payload)
 
     # ------------------------------------------------------------------
     # Viewer acknowledgements & health
