@@ -371,6 +371,15 @@
             if (body.volume !== undefined) {
                 body.volume = clamp(body.volume, 0, 8);
             }
+            if (body.reverb !== undefined) {
+                body.reverb = clamp(body.reverb, 0, 1);
+            }
+            if (body.echo !== undefined) {
+                body.echo = clamp(body.echo, 0, 1);
+            }
+            if (body.autotune !== undefined) {
+                body.autotune = clamp(body.autotune, 0, 1);
+            }
             return sendCommand('set_mic', body);
         }
 

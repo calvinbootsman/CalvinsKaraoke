@@ -134,6 +134,23 @@
             grid-template-columns: repeat(2, 1fr);
             gap: 12px 16px;
         }
+        .fx-sliders {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px 16px;
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(148, 163, 184, 0.2);
+        }
+        .fx-header {
+            grid-column: 1 / -1;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #94a3b8;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: -4px;
+        }
         .slider-group label {
             display: flex;
             align-items: center;
@@ -300,6 +317,22 @@
             </div>
         </div>
 
+        <div class="fx-sliders">
+            <div class="fx-header">Vocal Effects</div>
+            <div class="slider-group">
+                <label><span>Reverb</span><span id="micReverbVal">0%</span></label>
+                <input id="micReverb" type="range" min="0" max="100" value="0" />
+            </div>
+            <div class="slider-group">
+                <label><span>Echo</span><span id="micEchoVal">0%</span></label>
+                <input id="micEcho" type="range" min="0" max="100" value="0" />
+            </div>
+            <div class="slider-group">
+                <label><span>Autotune</span><span id="micAutotuneVal">0%</span></label>
+                <input id="micAutotune" type="range" min="0" max="100" value="0" />
+            </div>
+        </div>
+
         <details id="audioSettingsDrawer" class="audio-settings">
             <summary>Audio &amp; Microphone Settings</summary>
             <div class="audio-settings-grid">
@@ -350,6 +383,12 @@
         const micVol = document.getElementById('micVol');
         const micVolVal = document.getElementById('micVolVal');
         const micMeterFill = document.getElementById('micMeterFill');
+        const micReverb = document.getElementById('micReverb');
+        const micReverbVal = document.getElementById('micReverbVal');
+        const micEcho = document.getElementById('micEcho');
+        const micEchoVal = document.getElementById('micEchoVal');
+        const micAutotune = document.getElementById('micAutotune');
+        const micAutotuneVal = document.getElementById('micAutotuneVal');
         const confSlider = document.getElementById('confSlider');
         const confVal = document.getElementById('confVal');
         const audioSettingsDrawer = document.getElementById('audioSettingsDrawer');
@@ -405,9 +444,15 @@
         let draggingInst = false;
         let draggingVoc = false;
         let draggingMic = false;
+        let draggingReverb = false;
+        let draggingEcho = false;
+        let draggingAutotune = false;
         let draggingConf = false;
         let micEnabledLocal = false;
         let lastMicSendAt = 0;
+        let lastReverbSendAt = 0;
+        let lastEchoSendAt = 0;
+        let lastAutotuneSendAt = 0;
         let lastInstSendAt = 0;
         let lastVocSendAt = 0;
 
@@ -581,6 +626,21 @@
                     micVol.value = String(v);
                     micVolVal.textContent = `${v}%`;
                 }
+                if (!draggingReverb) {
+                    const v = Math.round(Number(state.micReverb ?? 0) * 100);
+                    micReverb.value = String(v);
+                    micReverbVal.textContent = `${v}%`;
+                }
+                if (!draggingEcho) {
+                    const v = Math.round(Number(state.micEcho ?? 0) * 100);
+                    micEcho.value = String(v);
+                    micEchoVal.textContent = `${v}%`;
+                }
+                if (!draggingAutotune) {
+                    const v = Math.round(Number(state.micAutotune ?? 0) * 100);
+                    micAutotune.value = String(v);
+                    micAutotuneVal.textContent = `${v}%`;
+                }
                 if (!draggingConf) {
                     const v = Math.round(Number(state.confidenceThreshold ?? 0.5) * 100);
                     confSlider.value = String(v);
@@ -664,6 +724,51 @@
         micVol.addEventListener('change', () => {
             draggingMic = false;
             controller.setMicSettings({ volume: Number(micVol.value) / 100 });
+        });
+
+        micReverb.addEventListener('input', () => {
+            draggingReverb = true;
+            const v = Number(micReverb.value);
+            micReverbVal.textContent = `${v}%`;
+            const now = Date.now();
+            if (now - lastReverbSendAt >= 35) {
+                lastReverbSendAt = now;
+                controller.setMicSettings({ reverb: v / 100 });
+            }
+        });
+        micReverb.addEventListener('change', () => {
+            draggingReverb = false;
+            controller.setMicSettings({ reverb: Number(micReverb.value) / 100 });
+        });
+
+        micEcho.addEventListener('input', () => {
+            draggingEcho = true;
+            const v = Number(micEcho.value);
+            micEchoVal.textContent = `${v}%`;
+            const now = Date.now();
+            if (now - lastEchoSendAt >= 35) {
+                lastEchoSendAt = now;
+                controller.setMicSettings({ echo: v / 100 });
+            }
+        });
+        micEcho.addEventListener('change', () => {
+            draggingEcho = false;
+            controller.setMicSettings({ echo: Number(micEcho.value) / 100 });
+        });
+
+        micAutotune.addEventListener('input', () => {
+            draggingAutotune = true;
+            const v = Number(micAutotune.value);
+            micAutotuneVal.textContent = `${v}%`;
+            const now = Date.now();
+            if (now - lastAutotuneSendAt >= 35) {
+                lastAutotuneSendAt = now;
+                controller.setMicSettings({ autotune: v / 100 });
+            }
+        });
+        micAutotune.addEventListener('change', () => {
+            draggingAutotune = false;
+            controller.setMicSettings({ autotune: Number(micAutotune.value) / 100 });
         });
 
         micInputSelect.addEventListener('change', () => {
