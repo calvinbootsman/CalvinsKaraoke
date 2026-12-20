@@ -24,6 +24,8 @@ def get_song_title(url: str) -> str:
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
+        "js_runtimes": {"node": {}},
+        "remote_components": {"ejs:github"},
     }
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
@@ -48,6 +50,8 @@ def download_audio(url: str, song_dir: Path, progress_cb: Optional[Callable[[str
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
+        "js_runtimes": {"node": {}},
+        "remote_components": {"ejs:github"},
         "progress_hooks": [hook] if progress_cb else [],
     }
 
