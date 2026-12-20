@@ -46,6 +46,10 @@
             background: #7f1d1d;
             color: #fee2e2;
         }
+        .state-idle {
+            background: #334155;
+            color: #cbd5e1;
+        }
         #debug {
             margin-top: 14px;
             border: 1px solid rgba(100, 116, 139, 0.5);
@@ -77,6 +81,12 @@
             background: rgba(2, 6, 23, 0.7);
             font-size: 48pt;
         }
+        .idle-hint {
+            color: #94a3b8;
+            font-size: 1.1rem;
+            text-align: center;
+            padding: 24px 0;
+        }
         .line {
             opacity: 0.45;
             transition: all 0.2s ease;
@@ -94,26 +104,36 @@
 <body>
     <div class="panel">
         <h1>Now Singing</h1>
-        <p id="songTitle">No song loaded.</p>
+        <p id="songTitle">Waiting for song from Control Panel...</p>
         <div id="statusRow">
             <span id="timeLabel">00:00</span>
-            <span id="playbackState" class="state-paused">Paused</span>
+            <span id="playbackState" class="state-idle">Idle</span>
         </div>
         <div id="debug" style="display: none;"></div>
         <canvas id="pitchCanvas"></canvas>
-        <div id="lyrics"></div>
+        <div id="lyrics"><div class="idle-hint">Waiting for song from Control Panel...</div></div>
     </div>
     <script>
         __SHARED_LYRICS_JS__
+        __VIEWER_SYNC_JS__
 
         const titleEl = document.getElementById('songTitle');
         const lyricsEl = document.getElementById('lyrics');
         const debugEl = document.getElementById('debug');
         const timeLabelEl = document.getElementById('timeLabel');
         const playbackStateEl = document.getElementById('playbackState');
+        const pitchCanvas = document.getElementById('pitchCanvas');
+        const pitchCtx = pitchCanvas.getContext('2d');
+
+        const DEBUG_ENABLED = __DEBUG_ENABLED__;
+        debugEl.style.display = DEBUG_ENABLED ? 'block' : 'none';
+        let debugLines = [];
+
         let lyricRows = [];
         let currentConfidenceThreshold = 0.5;
         let currentSongTitle = null;
+        let pitchData = [];
+
         const lyricWindow = window.createKaraokeLyricWindow({
             lyricsEl,
             visibleLines: 6,
@@ -122,13 +142,7 @@
             emptyMessage: 'No synced lyrics found for this song.',
             smoothScroll: true,
         });
-        let lastCommandId = 0;
-        let heartbeatTimer = null;
-        let lyricTicker = null;
-        let debugLines = [];
-        const pitchCanvas = document.getElementById('pitchCanvas');
-        const pitchCtx = pitchCanvas.getContext('2d');
-        let pitchData = [];
+
         const MIC_RMS_THRESHOLD = 0.005;
         const MIN_PITCH_HZ = 65;
         const MAX_PITCH_HZ = 1100;
@@ -144,6 +158,34 @@
             analyser: null,
             rafId: null,
         };
+
+        function writeDebug(message, meta = null) {
+            if (!DEBUG_ENABLED) return;
+            const stamp = new Date().toLocaleTimeString();
+            let line = `${stamp} | ${message}`;
+            if (meta !== null) {
+                try {
+                    line += ` | ${JSON.stringify(meta)}`;
+                } catch (error) {
+                    line += ' | <meta-json-error>';
+                }
+            }
+            debugLines = [...debugLines, line].slice(-14);
+            const state = viewerController ? viewerController.getState() : null;
+            const summary = {
+                currentTime: viewerController ? Number(viewerController.getTimelineTime()).toFixed(2) : '0.00',
+                status: state ? state.status : 'idle',
+                version: state ? state.version : 0,
+            };
+            debugEl.textContent = `Debug\n${debugLines.join('\n')}\n\nPlaybackState: ${JSON.stringify(summary)}`;
+        }
+
+        function formatTime(seconds) {
+            const clamped = Math.max(0, Math.floor(Number(seconds || 0)));
+            const minutes = Math.floor(clamped / 60);
+            const secs = clamped % 60;
+            return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
 
         function frequencyToNote(frequencyHz) {
             const freq = Number(frequencyHz || 0);
@@ -164,9 +206,7 @@
                 rms += value * value;
             }
             rms = Math.sqrt(rms / length);
-            if (rms < MIC_RMS_THRESHOLD) {
-                return 0;
-            }
+            if (rms < MIC_RMS_THRESHOLD) return 0;
 
             let bestOffset = -1;
             let bestCorrelation = 0;
@@ -183,14 +223,9 @@
                 }
             }
 
-            if (bestOffset <= 0 || bestCorrelation < 0.88) {
-                return 0;
-            }
-
+            if (bestOffset <= 0 || bestCorrelation < 0.88) return 0;
             const frequency = sampleRate / bestOffset;
-            if (frequency < MIN_PITCH_HZ || frequency > MAX_PITCH_HZ) {
-                return 0;
-            }
+            if (frequency < MIN_PITCH_HZ || frequency > MAX_PITCH_HZ) return 0;
             return frequency;
         }
 
@@ -222,7 +257,6 @@
                 micState.analyser = analyser;
 
                 const timeDomain = new Float32Array(analyser.fftSize);
-
                 const tickMic = () => {
                     if (!micState.active || !micState.analyser) return;
                     micState.analyser.getFloatTimeDomainData(timeDomain);
@@ -243,7 +277,6 @@
                         micState.frequencyHz = 0;
                         micState.note = '';
                     }
-
                     micState.rafId = window.requestAnimationFrame(tickMic);
                 };
 
@@ -255,27 +288,27 @@
         }
 
         function resizePitchCanvas() {
-            const containerWidth = pitchCanvas.parentElement.clientWidth - 36;
+            const containerWidth = Math.max(200, pitchCanvas.parentElement.clientWidth - 36);
             pitchCanvas.width = containerWidth;
             pitchCanvas.height = 240;
         }
 
         function drawPitch(currentTime) {
-            if (!pitchData.length) return;
             resizePitchCanvas();
             const ctx = pitchCtx;
             const width = pitchCanvas.width;
             const height = pitchCanvas.height;
 
-            const offset = 50; // X offset for timeline
-
+            // Always clear canvas first so switching to idle or pitch-less songs leaves no stale lines
             ctx.fillStyle = 'rgba(2, 6, 23, 0.7)';
             ctx.fillRect(0, 0, width, height);
 
+            if (!pitchData.length) return;
+
+            const offset = 50;
             const viewStart = currentTime;
             const viewEnd = currentTime + 10;
             const pointsInView = pitchData.filter(d => d.time >= viewStart && d.time <= viewEnd);
-            if (pointsInView.length < 2) return;
 
             const timeToX = (t) => offset + ((t - viewStart) / 10) * (width - offset);
             const freqToY = (freq) => {
@@ -296,7 +329,6 @@
                 { midi: 70, name: 'A#4' }, { midi: 72, name: 'C5' }, { midi: 75, name: 'D5' },
                 { midi: 79, name: 'F5' }, { midi: 83, name: 'G5' }
             ];
-            const halfTheNotes = noteInfo.length / 2;
             const everyOtherNote = noteInfo.filter((_, i) => i % 2 === 0);
             for (const n of everyOtherNote) {
                 const freq = 440 * Math.pow(2, (n.midi - 69) / 12);
@@ -320,30 +352,30 @@
                 ctx.stroke();
             }
 
-            ctx.strokeStyle = '#fde68a';
-            ctx.lineWidth = 2;
-            let inSegment = false;
-            for (let i = 0; i < pointsInView.length; i++) {
-                const d = pointsInView[i];
-                const x = timeToX(d.time);
-                const y = freqToY(d.frequency);
-                const isVoiced = d.frequency > 0 && d.confidence >= currentConfidenceThreshold;
-                if (isVoiced) {
-                    if (!inSegment) {
-                        ctx.beginPath();
-                        ctx.moveTo(x, y);
-                        inSegment = true;
-                    } else {
-                        ctx.lineTo(x, y);
-                    }
-                } else {
-                    if (inSegment) {
+            if (pointsInView.length >= 2) {
+                ctx.strokeStyle = '#fde68a';
+                ctx.lineWidth = 2;
+                let inSegment = false;
+                for (let i = 0; i < pointsInView.length; i++) {
+                    const d = pointsInView[i];
+                    const x = timeToX(d.time);
+                    const y = freqToY(d.frequency);
+                    const isVoiced = d.frequency > 0 && d.confidence >= currentConfidenceThreshold;
+                    if (isVoiced) {
+                        if (!inSegment) {
+                            ctx.beginPath();
+                            ctx.moveTo(x, y);
+                            inSegment = true;
+                        } else {
+                            ctx.lineTo(x, y);
+                        }
+                    } else if (inSegment) {
                         ctx.stroke();
                         inSegment = false;
                     }
                 }
+                if (inSegment) ctx.stroke();
             }
-            if (inSegment) ctx.stroke();
 
             ctx.strokeStyle = '#ef4444';
             ctx.lineWidth = 2;
@@ -373,11 +405,15 @@
         async function loadPitchData(pitchUrl) {
             if (!pitchUrl) {
                 pitchData = [];
+                drawPitch(viewerController ? viewerController.getTimelineTime() : 0);
                 return;
             }
             try {
                 const response = await fetch(pitchUrl, { cache: 'no-store' });
-                if (!response.ok) return;
+                if (!response.ok) {
+                    pitchData = [];
+                    return;
+                }
                 const csvText = await response.text();
                 const lines = csvText.trim().split('\n');
                 pitchData = lines.slice(1).map(line => {
@@ -388,350 +424,91 @@
                         confidence: parseFloat(confStr) || 0
                     };
                 }).filter(d => !isNaN(d.time));
+                drawPitch(viewerController ? viewerController.getTimelineTime() : 0);
             } catch (error) {
                 pitchData = [];
             }
         }
 
-
-        const DEBUG_ENABLED = __DEBUG_ENABLED__;
-        debugEl.style.display = DEBUG_ENABLED ? 'block' : 'none';
-        let commandChannel = null;
-        const commandFeedPath = '/_karaoke_command.json';
-        const playbackStateKey = 'karaoke-main-player-state';
-        let timelineTime = 0;
-        let timelineIsPlaying = false;
-        let timelineStartedAt = null;
-
-        function formatTime(seconds) {
-            const clamped = Math.max(0, Math.floor(Number(seconds || 0)));
-            const minutes = Math.floor(clamped / 60);
-            const secs = clamped % 60;
-            return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-        }
-
-        function getTimelineTime() {
-            if (!timelineIsPlaying || timelineStartedAt === null) {
-                return Math.max(0, timelineTime);
-            }
-            return Math.max(0, (Date.now() - timelineStartedAt) / 1000);
-        }
-
-        function updatePlaybackBadge() {
-            if (timelineIsPlaying) {
+        function updateBadge(status) {
+            playbackStateEl.classList.remove('state-playing', 'state-paused', 'state-idle');
+            if (status === 'playing') {
                 playbackStateEl.textContent = 'Playing';
                 playbackStateEl.classList.add('state-playing');
-                playbackStateEl.classList.remove('state-paused');
-                return;
-            }
-
-            playbackStateEl.textContent = 'Paused';
-            playbackStateEl.classList.add('state-paused');
-            playbackStateEl.classList.remove('state-playing');
-        }
-
-        function setTimeline(timeSeconds, playing) {
-            timelineTime = Math.max(0, Number(timeSeconds || 0));
-            timelineIsPlaying = !!playing;
-            timelineStartedAt = timelineIsPlaying ? (Date.now() - timelineTime * 1000) : null;
-            timeLabelEl.textContent = formatTime(timelineTime);
-            updatePlaybackBadge();
-        }
-
-        function tickLyrics() {
-            const currentTime = getTimelineTime();
-            timelineTime = currentTime;
-            timeLabelEl.textContent = formatTime(currentTime);
-            lyricWindow.highlight(currentTime);
-            drawPitch(currentTime);
-        }
-
-        function writeDebug(message, meta = null) {
-            if (!DEBUG_ENABLED) return;
-            const stamp = new Date().toLocaleTimeString();
-            let line = `${stamp} | ${message}`;
-            if (meta !== null) {
-                try {
-                    line += ` | ${JSON.stringify(meta)}`;
-                } catch (error) {
-                    line += ' | <meta-json-error>';
-                }
-            }
-            debugLines = [...debugLines, line].slice(-14);
-            const now = {
-                currentTime: Number(getTimelineTime()).toFixed(2),
-                isPlaying: timelineIsPlaying,
-                lastCommandId,
-            };
-            debugEl.textContent = `Debug\n${debugLines.join('\n')}\n\nPlaybackState: ${JSON.stringify(now)}`;
-        }
-
-        function applySong(song) {
-            if (!song) return;
-            titleEl.textContent = song.title || 'Unknown song';
-            currentSongTitle = song.title || null;
-            lyricRows = Array.isArray(song.lyrics) ? song.lyrics : [];
-            lyricWindow.setRows(lyricRows);
-            if (song.pitchUrl) loadPitchData(song.pitchUrl);
-            else pitchData = [];
-            writeDebug('applySong', {
-                title: song.title || null,
-                lyricCount: lyricRows.length,
-                hasPitch: !!song.pitchUrl
-            });
-        }
-
-        function handleCommand(payload) {
-            console.log('Handling command', payload);
-            if (!payload || !payload.command) return;
-            writeDebug('handleCommand', { id: payload.id, command: payload.command, song: payload.song?.title || null });
-
-            if (payload.confidenceThreshold !== undefined) {
-                currentConfidenceThreshold = Number(payload.confidenceThreshold);
-            }
-
-            if (payload.command === 'load_and_play') {
-                applySong(payload.song);
-                setTimeline(payload.currentTime ?? 0, true);
-                return;
-            }
-
-            if (payload.command === 'play') {
-                applySong(payload.song);
-                const fallbackNow = getTimelineTime();
-                let targetTime = payload.currentTime ?? fallbackNow;
-                // Backend play timestamps can be stale after user scrubbing.
-                // For backend-origin play packets, keep the already synced timeline
-                // when the incoming timestamp differs noticeably.
-                if (typeof payload.isPlaying !== 'boolean') {
-                    const drift = Math.abs(Number(targetTime || 0) - Number(fallbackNow || 0));
-                    if (drift > 0.35) {
-                        targetTime = fallbackNow;
-                    }
-                }
-                setTimeline(targetTime, true);
-                return;
-            }
-
-            if (payload.command === 'pause') {
-                applySong(payload.song);
-                const fallbackNow = getTimelineTime();
-                let targetTime = payload.currentTime ?? fallbackNow;
-                // Backend pause timestamps can lag slightly behind live synced time.
-                // If this is a backend-origin pause packet (no explicit isPlaying flag),
-                // keep the currently synced timeline when the difference is noticeable.
-                if (typeof payload.isPlaying !== 'boolean') {
-                    const drift = Math.abs(Number(targetTime || 0) - Number(fallbackNow || 0));
-                    if (drift > 0.35) {
-                        targetTime = fallbackNow;
-                    }
-                }
-                setTimeline(targetTime, false);
-                return;
-            }
-
-            if (payload.command === 'seek') {
-                applySong(payload.song);
-                const nextPlaying = typeof payload.isPlaying === 'boolean' ? payload.isPlaying : timelineIsPlaying;
-                setTimeline(payload.currentTime ?? getTimelineTime(), nextPlaying);
-                return;
-            }
-
-            if (payload.command === 'sync') {
-                const nextPlaying = typeof payload.isPlaying === 'boolean' ? payload.isPlaying : timelineIsPlaying;
-                const targetTime = payload.currentTime ?? getTimelineTime();
-                const drift = Math.abs(getTimelineTime() - Number(targetTime || 0));
-                // If drift > 0.35s, it smoothly jumps to correct itself. 
-                if (drift > 0.35 || nextPlaying !== timelineIsPlaying) {
-                    setTimeline(targetTime, nextPlaying);
-                }
-                return;
-            }
-
-            if (payload.command === 'stop') {
-                applySong(payload.song);
-                setTimeline(0, false);
-                return;
-            }
-
-            if (payload.command === 'open_window') {
-                applySong(payload.song);
-                setTimeline(payload.currentTime ?? 0, false);
-                return;
+            } else if (status === 'paused' || status === 'stopped') {
+                playbackStateEl.textContent = status === 'stopped' ? 'Stopped' : 'Paused';
+                playbackStateEl.classList.add('state-paused');
+            } else {
+                playbackStateEl.textContent = 'Idle';
+                playbackStateEl.classList.add('state-idle');
             }
         }
 
-        function syncFromMainPlaybackState(force = false) {
-            try {
-                const raw = localStorage.getItem(playbackStateKey);
-                if (!raw) return;
-                const parsed = JSON.parse(raw);
-                if (!parsed || !parsed.songTitle || !Number.isFinite(Number(parsed.currentTime))) return;
-                if (currentSongTitle && parsed.songTitle !== currentSongTitle) return;
-
-                if (parsed.confidenceThreshold !== undefined) {
-                    currentConfidenceThreshold = Number(parsed.confidenceThreshold);
-                }
-
-                const targetTime = Math.max(0, Number(parsed.currentTime || 0));
-                const targetPlaying = !!parsed.isPlaying;
-                const localTime = getTimelineTime();
-                const drift = Math.abs(localTime - targetTime);
-                const playingChanged = targetPlaying !== timelineIsPlaying;
-
-                if (force || drift > 0.35 || playingChanged) {
-                    setTimeline(targetTime, targetPlaying);
-                }
-            } catch (error) {
-                writeDebug('syncMainPlaybackStateError', { message: String(error) });
-            }
-        }
-
-        function maybeHandleCommand(payload) {
-            if (!payload || !payload.id) return;
-            if (payload.id <= lastCommandId) {
-                writeDebug('dropCommandDuplicate', { id: payload.id, lastCommandId });
-                return;
-            }
-            writeDebug('acceptCommand', { id: payload.id, command: payload.command });
-            lastCommandId = payload.id;
-            handleCommand(payload);
-            try {
-                localStorage.setItem('karaoke-last-consumed-command-id', String(payload.id));
-            } catch (error) {
-                writeDebug('ackWriteError', { message: String(error) });
-            }
-        }
-
-        function consumePersistedCommand() {
-            try {
-                const raw = localStorage.getItem('karaoke-command');
-                if (!raw) return;
-                writeDebug('consumePersistedCommand');
-                maybeHandleCommand(JSON.parse(raw));
-            } catch (error) {
-                writeDebug('consumePersistedCommandError', { message: String(error) });
-            }
-        }
-
-        async function fetchLatestCommand(minId = 0) {
-            try {
-                const response = await fetch(`${commandFeedPath}?cb=${Date.now()}`, { cache: 'no-store' });
-                if (!response.ok) {
-                    writeDebug('fetchLatestCommandHttpError', { status: response.status });
+        const viewerController = window.createKaraokeViewerController({
+            onLoadSong: (song) => {
+                if (!song) {
+                    currentSongTitle = null;
+                    titleEl.textContent = 'Waiting for song from Control Panel...';
+                    lyricRows = [];
+                    pitchData = [];
+                    lyricsEl.innerHTML = '<div class="idle-hint">Waiting for song from Control Panel...</div>';
+                    drawPitch(0);
                     return;
                 }
-
-                const payload = await response.json();
-                const payloadId = Number(payload?.id || 0);
-                if (!payloadId) return;
-                if (payloadId < Number(minId || 0)) {
-                    writeDebug('fetchLatestCommandTooOld', { payloadId, minId });
-                    return;
+                currentSongTitle = song.title || null;
+                titleEl.textContent = song.title || 'Unknown song';
+                lyricRows = Array.isArray(song.lyrics) ? song.lyrics : [];
+                lyricWindow.setRows(lyricRows);
+                loadPitchData(song.pitchUrl || null);
+                writeDebug('applySong', {
+                    title: song.title || null,
+                    lyricCount: lyricRows.length,
+                    hasPitch: !!song.pitchUrl,
+                });
+            },
+            onLyricsUpdate: (lyrics) => {
+                lyricRows = Array.isArray(lyrics) ? lyrics : [];
+                lyricWindow.setRows(lyricRows);
+                if (currentSongTitle && lyricRows.length) {
+                    lyricWindow.highlight(viewerController.getTimelineTime());
                 }
-                writeDebug('fetchLatestCommandApply', { payloadId });
-                maybeHandleCommand(payload);
-            } catch (error) {
-                writeDebug('fetchLatestCommandError', { message: String(error) });
-            }
-        }
-
-        function consumeCommandFromLocationHash() {
-            try {
-                const rawHash = window.location.hash || '';
-                if (rawHash.startsWith('#cmdid=')) {
-                    const minId = Number(rawHash.slice(7) || 0);
-                    writeDebug('consumeHashCommandId', { minId });
-                    fetchLatestCommand(minId);
-                    history.replaceState(null, '', window.location.pathname + window.location.search);
-                    return;
+                writeDebug('updateLyrics', {
+                    title: currentSongTitle,
+                    lyricCount: lyricRows.length,
+                });
+            },
+            onStateChange: (snapshot) => {
+                if (snapshot.confidenceThreshold !== undefined) {
+                    currentConfidenceThreshold = Number(snapshot.confidenceThreshold);
                 }
-                if (!rawHash.startsWith('#cmd=')) return;
-                const encoded = rawHash.slice(5);
-                if (!encoded) return;
-                writeDebug('consumeHashCommand');
-                maybeHandleCommand(JSON.parse(decodeURIComponent(encoded)));
-                history.replaceState(null, '', window.location.pathname + window.location.search);
-            } catch (error) {
-                writeDebug('consumeHashCommandError', { message: String(error) });
-            }
+                updateBadge(snapshot.status);
+            },
+            onRender: (currentTime) => {
+                timeLabelEl.textContent = formatTime(currentTime);
+                if (currentSongTitle && lyricRows.length) {
+                    lyricWindow.highlight(currentTime);
+                }
+                drawPitch(currentTime);
+            },
+            onDebug: (msg, meta) => writeDebug(msg, meta),
+        });
+
+        window.addEventListener('resize', () => {
+            drawPitch(viewerController.getTimelineTime());
+        });
+
+        function handleClose() {
+            viewerController.destroy(true);
+            if (micState.rafId) cancelAnimationFrame(micState.rafId);
+            if (micState.stream) micState.stream.getTracks().forEach((track) => track.stop());
+            if (micState.audioContext) micState.audioContext.close().catch(() => {});
         }
 
-        window.__karaokeReceiveCommand = maybeHandleCommand;
+        window.addEventListener('beforeunload', handleClose);
+        window.addEventListener('pagehide', handleClose);
 
-        try {
-            commandChannel = new BroadcastChannel('karaoke-player-commands');
-            commandChannel.onmessage = (event) => {
-                writeDebug('broadcastCommandEvent');
-                maybeHandleCommand(event.data);
-            };
-        } catch (error) {
-            writeDebug('broadcastInitError', { message: String(error) });
-        }
-
-        function updateHeartbeat() {
-            try {
-                localStorage.setItem('karaoke-player-heartbeat', String(Date.now()));
-            } catch (error) {
-            }
-        }
-
-        updateHeartbeat();
-        heartbeatTimer = setInterval(updateHeartbeat, 1500);
         initMicrophonePitchTracking();
-
-        window.addEventListener('storage', (event) => {
-            if (event.key === playbackStateKey && event.newValue) {
-                syncFromMainPlaybackState(true);
-                return;
-            }
-            if (event.key !== 'karaoke-command' || !event.newValue) return;
-            try {
-                writeDebug('storageCommandEvent');
-                maybeHandleCommand(JSON.parse(event.newValue));
-            } catch (error) {
-                writeDebug('storageCommandEventError', { message: String(error) });
-            }
-        });
-
-        window.addEventListener('message', (event) => {
-            try {
-                if (!event || !event.data || event.data.type !== 'karaoke-command') return;
-                writeDebug('postMessageCommandEvent');
-                maybeHandleCommand(event.data.payload);
-            } catch (error) {
-                writeDebug('postMessageCommandEventError', { message: String(error) });
-            }
-        });
-
-        window.addEventListener('beforeunload', () => {
-            if (heartbeatTimer) {
-                clearInterval(heartbeatTimer);
-            }
-            if (lyricTicker) {
-                clearInterval(lyricTicker);
-            }
-            if (commandChannel) {
-                commandChannel.close();
-            }
-            if (micState.rafId) {
-                cancelAnimationFrame(micState.rafId);
-            }
-            if (micState.stream) {
-                micState.stream.getTracks().forEach((track) => track.stop());
-            }
-            if (micState.audioContext) {
-                micState.audioContext.close();
-            }
-        });
-
-        consumeCommandFromLocationHash();
-        fetchLatestCommand(lastCommandId + 1);
-        setTimeout(() => fetchLatestCommand(lastCommandId + 1), 500);
-        consumePersistedCommand();
-        setInterval(() => syncFromMainPlaybackState(false), 250);
-        window.addEventListener('resize', () => { resizePitchCanvas(); drawPitch(getTimelineTime()); });
-        lyricTicker = setInterval(tickLyrics, 150);
+        viewerController.start();
         writeDebug('playerReady');
     </script>
 </body>

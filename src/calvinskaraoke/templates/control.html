@@ -1,0 +1,398 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Calvin's Karaoke Control Panel</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Segoe UI, -apple-system, BlinkMacSystemFont, sans-serif;
+            background: transparent;
+            color: #f8fafc;
+        }
+        .card {
+            background: rgba(15, 23, 42, 0.92);
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 12px;
+            padding: 16px;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 12px;
+        }
+        .title-block {
+            min-width: 0;
+            flex: 1;
+        }
+        .song-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: #f8fafc;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .badges {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+            flex-wrap: wrap;
+        }
+        .pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 2px 9px;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }
+        .pill-idle { background: #334155; color: #cbd5e1; }
+        .pill-playing { background: #14532d; color: #dcfce7; }
+        .pill-paused { background: #1e3a8a; color: #dbeafe; }
+        .pill-stopped { background: #475569; color: #f1f5f9; }
+        .pill-viewer-on { background: rgba(20, 83, 45, 0.85); color: #bbf7d0; border: 1px solid #22c55e; }
+        .pill-viewer-off { background: rgba(120, 53, 15, 0.85); color: #fde68a; border: 1px solid #f59e0b; }
+        .pill-sync { background: rgba(30, 41, 59, 0.9); color: #94a3b8; border: 1px solid rgba(148, 163, 184, 0.3); }
+
+        .btn {
+            border: 1px solid rgba(148, 163, 184, 0.35);
+            border-radius: 8px;
+            background: #1e293b;
+            color: #f8fafc;
+            padding: 8px 14px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease, opacity 0.15s ease;
+        }
+        .btn:hover:not(:disabled) { background: #334155; }
+        .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-primary {
+            background: #ef4444;
+            border-color: #f87171;
+            color: #fff;
+        }
+        .btn-primary:hover:not(:disabled) { background: #dc2626; }
+        .btn-viewer {
+            background: #0f766e;
+            border-color: #2dd4bf;
+            color: #f0fdfa;
+            white-space: nowrap;
+        }
+        .btn-viewer:hover:not(:disabled) { background: #0d9488; }
+
+        .banner {
+            display: none;
+            margin-bottom: 12px;
+            padding: 8px 12px;
+            border-radius: 8px;
+            background: rgba(120, 53, 15, 0.85);
+            border: 1px solid #f59e0b;
+            color: #fef3c7;
+            font-size: 0.85rem;
+            font-weight: 500;
+        }
+        .banner.visible { display: block; }
+
+        .transport {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .seek-row {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 14px;
+        }
+        .seek-row input[type="range"] {
+            flex: 1;
+            cursor: pointer;
+        }
+        .time-label {
+            font-family: Consolas, monospace;
+            font-size: 0.85rem;
+            color: #cbd5e1;
+            min-width: 96px;
+            text-align: right;
+        }
+
+        .sliders {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+        }
+        .slider-group label {
+            display: flex;
+            justify-content: space-between;
+            color: #cbd5e1;
+            font-size: 0.82rem;
+            margin-bottom: 4px;
+        }
+        .slider-group input[type="range"] {
+            width: 100%;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div class="card">
+        <div class="header">
+            <div class="title-block">
+                <div id="songTitle" class="song-title">No song loaded — add a song to the queue</div>
+                <div class="badges">
+                    <span id="statusBadge" class="pill pill-idle">Idle</span>
+                    <span id="viewerBadge" class="pill pill-viewer-off">○ Viewer Closed</span>
+                    <span id="syncBadge" class="pill pill-sync">Sync: —</span>
+                </div>
+            </div>
+            <button id="openViewerBtn" class="btn btn-viewer" type="button">Open Viewer</button>
+        </div>
+
+        <div id="warningBanner" class="banner"></div>
+
+        <div class="transport">
+            <button id="playPauseBtn" class="btn btn-primary" type="button" disabled>Play</button>
+            <button id="stopBtn" class="btn" type="button" disabled>Stop</button>
+            <button id="nextBtn" class="btn" type="button" disabled>Next Song</button>
+        </div>
+
+        <div class="seek-row">
+            <input id="seekBar" type="range" min="0" max="100" step="0.1" value="0" disabled />
+            <span id="timeDisplay" class="time-label">00:00 / 00:00</span>
+        </div>
+
+        <div class="sliders">
+            <div class="slider-group">
+                <label><span>Instrumental</span><span id="instVolVal">100%</span></label>
+                <input id="instVol" type="range" min="0" max="100" value="100" />
+            </div>
+            <div class="slider-group">
+                <label><span>Vocals</span><span id="vocVolVal">100%</span></label>
+                <input id="vocVol" type="range" min="0" max="100" value="100" />
+            </div>
+            <div class="slider-group">
+                <label><span>Tick Threshold</span><span id="confVal">50%</span></label>
+                <input id="confSlider" type="range" min="0" max="100" value="50" />
+            </div>
+        </div>
+
+        <audio id="instrumentalAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
+        <audio id="vocalsAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
+    </div>
+
+    <script>
+        __CONTROL_SYNC_JS__
+
+        const songTitleEl = document.getElementById('songTitle');
+        const statusBadgeEl = document.getElementById('statusBadge');
+        const viewerBadgeEl = document.getElementById('viewerBadge');
+        const syncBadgeEl = document.getElementById('syncBadge');
+        const openViewerBtn = document.getElementById('openViewerBtn');
+        const warningBannerEl = document.getElementById('warningBanner');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const stopBtn = document.getElementById('stopBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const seekBar = document.getElementById('seekBar');
+        const timeDisplay = document.getElementById('timeDisplay');
+        const instVol = document.getElementById('instVol');
+        const instVolVal = document.getElementById('instVolVal');
+        const vocVol = document.getElementById('vocVol');
+        const vocVolVal = document.getElementById('vocVolVal');
+        const confSlider = document.getElementById('confSlider');
+        const confVal = document.getElementById('confVal');
+        const instrumentalAudio = document.getElementById('instrumentalAudio');
+        const vocalsAudio = document.getElementById('vocalsAudio');
+
+        let audioCtx = null;
+        let instGain = null;
+        let vocGain = null;
+
+        function ensureWebAudio() {
+            if (audioCtx) {
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume().catch(() => {});
+                }
+                return;
+            }
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                audioCtx = new AudioCtx();
+                const instSrc = audioCtx.createMediaElementSource(instrumentalAudio);
+                instGain = audioCtx.createGain();
+                instSrc.connect(instGain);
+                instGain.connect(audioCtx.destination);
+
+                const vocSrc = audioCtx.createMediaElementSource(vocalsAudio);
+                vocGain = audioCtx.createGain();
+                vocSrc.connect(vocGain);
+                vocGain.connect(audioCtx.destination);
+            } catch (e) {
+                audioCtx = null;
+            }
+        }
+
+        function applyGainVolumes(inst, voc) {
+            if (audioCtx && instGain && vocGain) {
+                instGain.gain.value = inst;
+                vocGain.gain.value = voc;
+            } else {
+                instrumentalAudio.volume = inst;
+                vocalsAudio.volume = voc;
+            }
+        }
+
+        let draggingInst = false;
+        let draggingVoc = false;
+        let draggingConf = false;
+
+        const controller = window.createKaraokeControlController({
+            instrumentalAudio,
+            vocalsAudio,
+            setAudioVolumes: applyGainVolumes,
+            onWarning: (msg) => {
+                if (msg) {
+                    warningBannerEl.textContent = msg;
+                    warningBannerEl.classList.add('visible');
+                } else {
+                    warningBannerEl.textContent = '';
+                    warningBannerEl.classList.remove('visible');
+                }
+            },
+            onTimeUpdate: (currentTime, duration) => {
+                const safeDur = Math.max(0, Number(duration || 0));
+                if (safeDur > 0) {
+                    seekBar.max = String(safeDur);
+                }
+                if (!controller.isSeeking()) {
+                    seekBar.value = String(Math.min(Number(currentTime || 0), safeDur > 0 ? safeDur : Math.max(100, Number(currentTime || 0))));
+                }
+                timeDisplay.textContent = `${controller.formatTime(currentTime)} / ${controller.formatTime(safeDur)}`;
+            },
+            onStateChange: (state) => {
+                const hasSong = !!state.song;
+                const hasQueue = Array.isArray(state.queue) && state.queue.length > 0;
+                const status = String(state.status || 'idle');
+
+                if (hasSong) {
+                    songTitleEl.textContent = state.song.title || state.songId || 'Unknown song';
+                } else {
+                    songTitleEl.textContent = hasQueue
+                        ? 'Ready — press Play to start the queue'
+                        : 'No song loaded — add a song to the queue';
+                }
+
+                statusBadgeEl.className = 'pill ' + (
+                    status === 'playing' ? 'pill-playing' :
+                    status === 'paused' ? 'pill-paused' :
+                    status === 'stopped' ? 'pill-stopped' : 'pill-idle'
+                );
+                statusBadgeEl.textContent = (
+                    status === 'playing' ? 'Playing' :
+                    status === 'paused' ? (state.audioBlocked ? 'Paused (Click Play)' : 'Paused') :
+                    status === 'stopped' ? 'Stopped' : 'Idle'
+                );
+
+                const connected = !!state.viewerConnected;
+                viewerBadgeEl.className = 'pill ' + (connected ? 'pill-viewer-on' : 'pill-viewer-off');
+                viewerBadgeEl.textContent = connected ? '● Viewer Connected' : '○ Viewer Closed';
+                openViewerBtn.textContent = connected ? 'Focus Viewer' : 'Reopen Viewer';
+                if (!hasSong && !connected) {
+                    openViewerBtn.textContent = 'Open Viewer';
+                }
+
+                if (connected) {
+                    const inSync = Number(state.viewerAckVersion || 0) >= Number(state.version || 0) - 1;
+                    syncBadgeEl.textContent = inSync ? `Sync: OK (v${state.viewerAckVersion})` : `Syncing… (v${state.viewerAckVersion}/${state.version})`;
+                } else {
+                    syncBadgeEl.textContent = `State v${state.version || 0}`;
+                }
+
+                playPauseBtn.disabled = !hasSong && !hasQueue;
+                playPauseBtn.textContent = status === 'playing' ? 'Pause' : 'Play';
+                stopBtn.disabled = !hasSong;
+                nextBtn.disabled = !hasQueue;
+                seekBar.disabled = !hasSong;
+
+                if (!draggingInst) {
+                    const v = Math.round(Number(state.instrumentalVolume ?? 1) * 100);
+                    instVol.value = String(v);
+                    instVolVal.textContent = `${v}%`;
+                }
+                if (!draggingVoc) {
+                    const v = Math.round(Number(state.vocalsVolume ?? 1) * 100);
+                    vocVol.value = String(v);
+                    vocVolVal.textContent = `${v}%`;
+                }
+                if (!draggingConf) {
+                    const v = Math.round(Number(state.confidenceThreshold ?? 0.5) * 100);
+                    confSlider.value = String(v);
+                    confVal.textContent = `${v}%`;
+                }
+            },
+        });
+
+        playPauseBtn.addEventListener('click', () => {
+            ensureWebAudio();
+            controller.togglePlayPauseFromUserGesture();
+        });
+        stopBtn.addEventListener('click', () => controller.stop());
+        nextBtn.addEventListener('click', () => {
+            ensureWebAudio();
+            controller.nextSong();
+        });
+        openViewerBtn.addEventListener('click', () => controller.openOrFocusViewer());
+
+        seekBar.addEventListener('input', () => controller.beginScrub(seekBar.value));
+        seekBar.addEventListener('change', () => controller.commitScrub(seekBar.value));
+
+        instVol.addEventListener('input', () => {
+            draggingInst = true;
+            ensureWebAudio();
+            const v = Number(instVol.value);
+            instVolVal.textContent = `${v}%`;
+            applyGainVolumes(v / 100, Number(vocVol.value) / 100);
+        });
+        instVol.addEventListener('change', () => {
+            draggingInst = false;
+            controller.setVolumes(Number(instVol.value) / 100, undefined);
+        });
+
+        vocVol.addEventListener('input', () => {
+            draggingVoc = true;
+            ensureWebAudio();
+            const v = Number(vocVol.value);
+            vocVolVal.textContent = `${v}%`;
+            applyGainVolumes(Number(instVol.value) / 100, v / 100);
+        });
+        vocVol.addEventListener('change', () => {
+            draggingVoc = false;
+            controller.setVolumes(undefined, Number(vocVol.value) / 100);
+        });
+
+        confSlider.addEventListener('input', () => {
+            draggingConf = true;
+            const v = Number(confSlider.value);
+            confVal.textContent = `${v}%`;
+            controller.setConfidenceThreshold(v / 100);
+        });
+        confSlider.addEventListener('change', () => {
+            draggingConf = false;
+            controller.setConfidenceThreshold(Number(confSlider.value) / 100);
+        });
+
+        controller.start();
+    </script>
+</body>
+</html>
