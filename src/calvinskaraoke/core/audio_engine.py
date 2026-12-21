@@ -1466,8 +1466,7 @@ class NativeAudioEngine:
                 else:
                     mix += (mic_fx * np.float32(target_mic))[:, None]
                 self._cur_mic_gain = target_mic
-            else:
-                if cur_mic > 1e-5:
+                if target_mic <= 1e-5:
                     self._vocal_fx.reset()
                     self._cur_mic_gain = 0.0
 

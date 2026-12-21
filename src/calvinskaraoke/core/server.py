@@ -13,6 +13,13 @@ from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
 from config import DEBUG_ENABLED, MUSIC_DIR
+from core.file_utils import (
+    apply_offset_to_lrc,
+    find_downloaded_audio,
+    is_youtube_url,
+    list_saved_music,
+    search_alternative_lyrics,
+)
 from core.sync_state import _UNSET, PayloadBuilder, PlaybackSyncState, get_sync_state
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
@@ -21,6 +28,281 @@ _STATIC_DIR = Path(__file__).resolve().parent.parent.parent.parent / "static"
 _MEDIA_SERVER: KaraokeMediaServer | None = None
 _MEDIA_SERVER_THREAD: threading.Thread | None = None
 _SERVER_LOCK = threading.Lock()
+_TASKS_LOCK = threading.Lock()
+_BG_TASKS: dict[str, dict[str, Any]] = {}
+_DURATION_CACHE: dict[tuple[str, float], float | None] = {}
+_DURATION_LOCK = threading.Lock()
+
+
+def _probe_duration_seconds(audio_path: Path | None) -> float | None:
+    if audio_path is None or not audio_path.exists():
+        return None
+    try:
+        mtime = audio_path.stat().st_mtime
+    except OSError:
+        return None
+    cache_key = (str(audio_path), mtime)
+    with _DURATION_LOCK:
+        if cache_key in _DURATION_CACHE:
+            return _DURATION_CACHE[cache_key]
+
+    duration: float | None = None
+    try:
+        import mutagen
+        mf = mutagen.File(str(audio_path))
+        if mf is not None and getattr(mf, "info", None) is not None:
+            length = getattr(mf.info, "length", None)
+            if length is not None and length > 0:
+                duration = round(float(length), 2)
+    except Exception:
+        duration = None
+
+    if duration is None:
+        try:
+            import soundfile as sf
+            info = sf.info(str(audio_path))
+            if info.duration and info.duration > 0:
+                duration = round(float(info.duration), 2)
+        except Exception:
+            duration = None
+
+    with _DURATION_LOCK:
+        _DURATION_CACHE[cache_key] = duration
+    return duration
+
+
+def _get_song_duration(song_dir: Path) -> float | None:
+    for name in ("no_vocals.mp3", "vocals.mp3"):
+        candidate = song_dir / name
+        if candidate.exists():
+            dur = _probe_duration_seconds(candidate)
+            if dur is not None:
+                return dur
+    return _probe_duration_seconds(find_downloaded_audio(song_dir))
+
+_TITLE_NOISE_RE = re.compile(
+    r"\s*[\(\[]\s*(?:"
+    r"official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|official\s+visualizer|"
+    r"music\s+video|lyric\s+video|lyrics?|audio|visualizer|visual|mv|hd|hq|4k|4k\s+remaster|remastered|"
+    r"remaster|live\s+performance|explicit|clean|version|video\s+official"
+    r")\s*[\)\]]\s*",
+    re.IGNORECASE,
+)
+
+
+def clean_song_metadata(raw_title: str) -> dict[str, str]:
+    """Return display-friendly title and optional artist without altering the directory name."""
+    cleaned = _TITLE_NOISE_RE.sub(" ", str(raw_title or "")).strip()
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -–—")
+    if not cleaned:
+        cleaned = str(raw_title or "").strip()
+
+    for sep in (" - ", " – ", " — "):
+        if sep in cleaned:
+            artist_part, title_part = cleaned.split(sep, 1)
+            artist_part = artist_part.strip()
+            title_part = title_part.strip()
+            if artist_part and title_part:
+                return {"title": title_part, "artist": artist_part, "display": f"{artist_part} — {title_part}"}
+
+    return {"title": cleaned, "artist": "", "display": cleaned}
+
+
+def _list_songs_metadata(music_dir: Path, base_url: str) -> list[dict[str, Any]]:
+    songs: list[dict[str, Any]] = []
+    for song_dir in list_saved_music(Path(music_dir)):
+        raw_name = song_dir.name
+        meta = clean_song_metadata(raw_name)
+        encoded = quote(raw_name, safe="")
+        has_vocals = (song_dir / "vocals.mp3").exists()
+        has_inst = (song_dir / "no_vocals.mp3").exists()
+        has_pitch = (song_dir / "pitch.csv").exists()
+        has_lyrics = (song_dir / "song.lrc").exists()
+        orig_audio = find_downloaded_audio(song_dir)
+        duration = _get_song_duration(song_dir)
+        songs.append({
+            "id": raw_name,
+            "title": meta["title"],
+            "artist": meta["artist"],
+            "display": meta["display"],
+            "duration": duration,
+            "hasStems": has_vocals and has_inst,
+            "hasPitch": has_pitch,
+            "hasLyrics": has_lyrics,
+            "hasSourceAudio": orig_audio is not None,
+            "sourceAudioUrl": f"{base_url}/{encoded}/{quote(orig_audio.name, safe='')}" if orig_audio else None,
+            "instrumentalUrl": f"{base_url}/{encoded}/no_vocals.mp3" if has_inst else None,
+            "vocalsUrl": f"{base_url}/{encoded}/vocals.mp3" if has_vocals else None,
+        })
+    return songs
+
+
+def _get_tasks_snapshot() -> list[dict[str, Any]]:
+    with _TASKS_LOCK:
+        return [dict(task) for task in _BG_TASKS.values()]
+
+
+def _set_task(task_id: str, **fields: Any) -> None:
+    with _TASKS_LOCK:
+        existing = _BG_TASKS.get(task_id, {"id": task_id})
+        existing.update(fields)
+        _BG_TASKS[task_id] = existing
+
+
+def _remove_task(task_id: str) -> None:
+    with _TASKS_LOCK:
+        _BG_TASKS.pop(task_id, None)
+
+
+def _start_process_song_task(music_dir: Path, url: str) -> str:
+    import time as _time
+    from core.processing import (
+        download_audio,
+        extract_audio_torchcrepe,
+        get_lyrics,
+        get_song_title,
+        separate_audio_into_stems,
+    )
+
+    fallback_id = f"fetch_{int(_time.time() * 1000)}"
+    _set_task(
+        fallback_id,
+        id=fallback_id,
+        title="Fetching YouTube metadata...",
+        state="running",
+        msg="Fetching YouTube metadata...",
+        progress=0.05,
+        kind="process",
+        ts=_time.time(),
+    )
+
+    def worker() -> None:
+        task_id = fallback_id
+        try:
+            song_title = get_song_title(url)
+            meta = clean_song_metadata(song_title)
+            _remove_task(fallback_id)
+            task_id = f"process::{song_title}"
+            _set_task(
+                task_id,
+                id=task_id,
+                songId=song_title,
+                title=meta["title"],
+                state="running",
+                msg="Preparing track...",
+                progress=0.1,
+                kind="process",
+                ts=_time.time(),
+            )
+
+            def prog_cb(msg: str, progress: float | None = None) -> None:
+                fields: dict[str, Any] = {"msg": str(msg)}
+                if progress is not None:
+                    fields["progress"] = max(0.0, min(1.0, float(progress)))
+                _set_task(task_id, **fields)
+
+            song_dir = Path(music_dir) / song_title
+            song_dir.mkdir(parents=True, exist_ok=True)
+
+            audio_path = find_downloaded_audio(song_dir)
+            if audio_path is None:
+                _set_task(task_id, msg="Downloading audio...", progress=0.15)
+                audio_path = download_audio(url, song_dir, progress_cb=prog_cb)
+            else:
+                _set_task(task_id, msg="Audio ready, validating...", progress=0.25)
+
+            vocals_path = song_dir / "vocals.mp3"
+            no_vocals_path = song_dir / "no_vocals.mp3"
+            if not vocals_path.exists() or not no_vocals_path.exists():
+                _set_task(task_id, msg="Separating vocals & instrumental...", progress=0.35)
+                separate_audio_into_stems(audio_path, song_dir, progress_cb=prog_cb)
+
+            notes_path = song_dir / "pitch.csv"
+            if not notes_path.exists():
+                _set_task(task_id, msg="Extracting pitch guide...", progress=0.7)
+                extract_audio_torchcrepe(vocals_path, song_dir, progress_cb=prog_cb)
+
+            if not (song_dir / "song.lrc").exists():
+                _set_task(task_id, msg="Fetching synced lyrics...", progress=0.9)
+                get_lyrics(song_dir, song_title, progress_cb=prog_cb)
+
+            _set_task(task_id, state="done", msg="Ready to sing!", progress=1.0, ts=_time.time())
+        except Exception as exc:
+            _set_task(task_id, state="error", msg=str(exc), ts=_time.time())
+
+    threading.Thread(target=worker, daemon=True).start()
+    return fallback_id
+
+
+def _start_reprocess_task(
+    music_dir: Path,
+    song_id: str,
+    target: str,
+    lrc_text: str | None = None,
+) -> str:
+    import time as _time
+    from core.processing import (
+        extract_audio_torchcrepe,
+        get_lyrics,
+        resync_lyrics_with_ai,
+        separate_audio_into_stems,
+    )
+
+    song_dir = Path(music_dir) / song_id
+    meta = clean_song_metadata(song_id)
+    task_id = f"{target}::{song_id}"
+    labels = {
+        "stems": "Separating audio stems...",
+        "pitch": "Extracting pitch guide...",
+        "lyrics": "Fetching synced lyrics...",
+        "ai-sync": "Aligning lyrics with AI...",
+    }
+    _set_task(
+        task_id,
+        id=task_id,
+        songId=song_id,
+        title=f"{meta['title']} ({target})",
+        state="running",
+        msg=labels.get(target, "Processing..."),
+        progress=0.05,
+        kind=target,
+        ts=_time.time(),
+    )
+
+    def worker() -> None:
+        def prog_cb(msg: str, progress: float | None = None) -> None:
+            fields: dict[str, Any] = {"msg": str(msg)}
+            if progress is not None:
+                fields["progress"] = max(0.0, min(1.0, float(progress)))
+            _set_task(task_id, **fields)
+
+        try:
+            if target == "stems":
+                orig_audio = find_downloaded_audio(song_dir)
+                if orig_audio is None:
+                    raise RuntimeError("No source audio file found.")
+                separate_audio_into_stems(orig_audio, song_dir, progress_cb=prog_cb)
+            elif target == "pitch":
+                vocals_path = song_dir / "vocals.mp3"
+                if not vocals_path.exists():
+                    raise RuntimeError("vocals.mp3 is missing. Separate stems first.")
+                extract_audio_torchcrepe(vocals_path, song_dir, progress_cb=prog_cb)
+            elif target == "lyrics":
+                get_lyrics(song_dir, song_id, progress_cb=prog_cb)
+            elif target == "ai-sync":
+                text = lrc_text
+                if text is None:
+                    lrc_path = song_dir / "song.lrc"
+                    text = lrc_path.read_text(encoding="utf-8", errors="ignore") if lrc_path.exists() else ""
+                resync_lyrics_with_ai(song_dir, raw_lyrics_text=text, progress_cb=prog_cb)
+            else:
+                raise RuntimeError(f"Unknown reprocess target: {target}")
+            _set_task(task_id, state="done", msg="Complete", progress=1.0, ts=_time.time())
+        except Exception as exc:
+            _set_task(task_id, state="error", msg=str(exc), ts=_time.time())
+
+    threading.Thread(target=worker, daemon=True).start()
+    return task_id
 
 
 def parse_lrc_file_local(lrc_path: Path) -> list[dict[str, float | str]]:
@@ -59,6 +341,7 @@ def build_song_payload_for_dir(
     pitch_url = f"{base_url}/{encoded_song_title}/pitch.csv" if pitch_path.exists() else None
 
     lyrics = parse_lrc_file_local(song_dir / "song.lrc")
+    duration = _get_song_duration(song_dir)
 
     return {
         "title": song_title,
@@ -67,6 +350,7 @@ def build_song_payload_for_dir(
         "vocalsUrl": vocals_url,
         "lyrics": lyrics,
         "pitchUrl": pitch_url,
+        "duration": duration,
     }, None
 
 
@@ -195,6 +479,15 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
             return None, "JSON body must be an object"
         return parsed, None
 
+    def _render_app_html(self) -> str:
+        app_html = _read_template("app.html")
+        control_sync_js = _read_static("js/control_sync.js")
+        return (
+            app_html
+            .replace("__DEBUG_ENABLED__", str(bool(self.karaoke_server.debug_enabled)).lower())
+            .replace("__CONTROL_SYNC_JS__", control_sync_js)
+        )
+
     def _render_control_html(self) -> str:
         control_html = _read_template("control.html")
         control_sync_js = _read_static("js/control_sync.js")
@@ -265,8 +558,51 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
         route = parsed.path
         query_params = parse_qs(parsed.query)
 
+        if route in ("/", "/app"):
+            self._send_html(200, self._render_app_html())
+            return
+
         if route == "/control":
             self._send_html(200, self._render_control_html())
+            return
+
+        if route == "/api/songs":
+            songs = _list_songs_metadata(self.karaoke_server.music_dir, self.karaoke_server.base_url)
+            self._send_json(200, {"songs": songs})
+            return
+
+        if route == "/api/songs/details":
+            song_id = (query_params.get("song") or [""])[0]
+            if not song_id:
+                self._send_json(400, {"error": "Missing 'song' query parameter"})
+                return
+            song_dir = (self.karaoke_server.music_dir / song_id).resolve()
+            music_root = self.karaoke_server.music_dir.resolve()
+            if music_root not in song_dir.parents or not song_dir.exists():
+                self._send_json(404, {"error": "Song not found"})
+                return
+            meta = clean_song_metadata(song_dir.name)
+            lrc_path = song_dir / "song.lrc"
+            raw_lrc = lrc_path.read_text(encoding="utf-8", errors="ignore") if lrc_path.exists() else ""
+            orig_audio = find_downloaded_audio(song_dir)
+            encoded = quote(song_dir.name, safe="")
+            self._send_json(200, {
+                "id": song_dir.name,
+                "title": meta["title"],
+                "artist": meta["artist"],
+                "display": meta["display"],
+                "rawLrc": raw_lrc,
+                "lyrics": parse_lrc_file_local(lrc_path),
+                "hasStems": (song_dir / "vocals.mp3").exists() and (song_dir / "no_vocals.mp3").exists(),
+                "hasPitch": (song_dir / "pitch.csv").exists(),
+                "hasLyrics": lrc_path.exists(),
+                "hasSourceAudio": orig_audio is not None,
+                "sourceAudioUrl": f"{self.karaoke_server.base_url}/{encoded}/{quote(orig_audio.name, safe='')}" if orig_audio else None,
+            })
+            return
+
+        if route == "/api/tasks":
+            self._send_json(200, {"tasks": _get_tasks_snapshot()})
             return
 
         if route in ("/player", "/_karaoke_player.html"):
@@ -362,6 +698,18 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                 snapshot = sync_state.get_snapshot()
                 snapshot["ok"] = ok
                 snapshot["message"] = msg
+            elif command == "set_queue":
+                new_queue = body.get("queue")
+                if not isinstance(new_queue, list):
+                    self._send_json(400, {"error": "Missing 'queue' list for set_queue"})
+                    return
+                snapshot = sync_state.set_queue([str(x) for x in new_queue])
+            elif command == "remove_from_queue":
+                song_title = body.get("songTitle") or body.get("songId")
+                if not song_title:
+                    self._send_json(400, {"error": "Missing 'songTitle' for remove_from_queue"})
+                    return
+                snapshot = sync_state.remove_from_queue(str(song_title))
             elif command == "set_confidence":
                 if "value" not in body:
                     self._send_json(400, {"error": "Missing 'value' for set_confidence"})
@@ -387,6 +735,14 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                     reverb=body.get("reverb"),
                     echo=body.get("echo"),
                     autotune=body.get("autotune"),
+                    hpf=body.get("hpf"),
+                    compressor=body.get("compressor"),
+                    deesser=body.get("deesser"),
+                    gate=body.get("gate"),
+                    doubler=body.get("doubler"),
+                    harmony=body.get("harmony"),
+                    radio=body.get("radio"),
+                    voice_fx=body.get("voiceFx"),
                     exclusive=exclusive_val,
                     input_device=in_dev,
                     output_device=out_dev,
@@ -436,6 +792,101 @@ class QuietMediaRequestHandler(SimpleHTTPRequestHandler):
                 return
 
             self._send_json(200, snapshot)
+            return
+
+        if route == "/api/songs/process":
+            url = str(body.get("url") or "").strip()
+            if not url:
+                self._send_json(400, {"error": "Please enter a YouTube URL."})
+                return
+            if not is_youtube_url(url):
+                self._send_json(400, {"error": "Please enter a valid YouTube video URL."})
+                return
+            task_id = _start_process_song_task(self.karaoke_server.music_dir, url)
+            self._send_json(200, {"ok": True, "taskId": task_id, "tasks": _get_tasks_snapshot()})
+            return
+
+        if route == "/api/songs/reprocess":
+            song_id = str(body.get("songId") or "").strip()
+            target = str(body.get("target") or "").strip()
+            if not song_id or target not in ("stems", "pitch", "lyrics", "ai-sync"):
+                self._send_json(400, {"error": "Invalid songId or target"})
+                return
+            song_dir = (self.karaoke_server.music_dir / song_id).resolve()
+            if self.karaoke_server.music_dir.resolve() not in song_dir.parents or not song_dir.exists():
+                self._send_json(404, {"error": "Song not found"})
+                return
+            lrc_text = body.get("lrcText")
+            task_id = _start_reprocess_task(
+                self.karaoke_server.music_dir,
+                song_id,
+                target,
+                lrc_text=str(lrc_text) if isinstance(lrc_text, str) else None,
+            )
+            self._send_json(200, {"ok": True, "taskId": task_id, "tasks": _get_tasks_snapshot()})
+            return
+
+        if route == "/api/songs/rename":
+            song_id = str(body.get("songId") or "").strip()
+            new_title = str(body.get("newTitle") or "").strip()
+            if not song_id or not new_title:
+                self._send_json(400, {"error": "Missing songId or newTitle"})
+                return
+            music_root = self.karaoke_server.music_dir.resolve()
+            old_dir = (music_root / song_id).resolve()
+            new_dir = (music_root / new_title).resolve()
+            if music_root not in old_dir.parents or not old_dir.exists():
+                self._send_json(404, {"error": "Song not found"})
+                return
+            if music_root not in new_dir.parents:
+                self._send_json(400, {"error": "Invalid new title"})
+                return
+            if new_dir.exists() and new_dir != old_dir:
+                self._send_json(409, {"error": "A song with that title already exists"})
+                return
+            try:
+                old_dir.rename(new_dir)
+                self._send_json(200, {"ok": True, "id": new_dir.name, "meta": clean_song_metadata(new_dir.name)})
+            except Exception as exc:
+                self._send_json(500, {"error": str(exc)})
+            return
+
+        if route == "/api/songs/lyrics/search":
+            query = str(body.get("query") or "").strip()
+            if not query:
+                self._send_json(400, {"error": "Missing search query"})
+                return
+            results = search_alternative_lyrics(query)
+            self._send_json(200, {"results": results})
+            return
+
+        if route == "/api/songs/lyrics/save":
+            song_id = str(body.get("songId") or "").strip()
+            lrc_text = str(body.get("lrcText") or "")
+            try:
+                offset_seconds = float(body.get("offsetSeconds") or 0.0)
+            except (TypeError, ValueError):
+                offset_seconds = 0.0
+            if not song_id:
+                self._send_json(400, {"error": "Missing songId"})
+                return
+            song_dir = (self.karaoke_server.music_dir / song_id).resolve()
+            if self.karaoke_server.music_dir.resolve() not in song_dir.parents or not song_dir.exists():
+                self._send_json(404, {"error": "Song not found"})
+                return
+            adjusted = apply_offset_to_lrc(lrc_text, offset_seconds)
+            lrc_path = song_dir / "song.lrc"
+            lrc_path.write_text(adjusted, encoding="utf-8")
+            parsed = parse_lrc_file_local(lrc_path)
+            sync_state.update_song_lyrics(song_dir.name, parsed)
+            self._send_json(200, {"ok": True, "rawLrc": adjusted, "lyrics": parsed})
+            return
+
+        if route == "/api/tasks/dismiss":
+            task_id = str(body.get("taskId") or "").strip()
+            if task_id:
+                _remove_task(task_id)
+            self._send_json(200, {"ok": True, "tasks": _get_tasks_snapshot()})
             return
 
         if route == "/api/sync_time":
