@@ -1,127 +1,393 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8" />
-    <title>Calvin's Karaoke Player</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calvin's Karaoke — Stage</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
     <style>
-        body {
+        :root {
+            --bg-stage: #07070D;
+            --text-active: #FFF7D6;
+            --text-dim: rgba(248, 250, 252, 0.42);
+            --accent-indigo: #6366F1;
+            --accent-coral: #FF5E7E;
+            --accent-gold: #FCD34D;
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
             margin: 0;
-            font-family: Segoe UI, sans-serif;
-            background: linear-gradient(135deg, #111827, #1f2937 45%, #0f172a);
-            color: #f9fafb;
-            min-height: 100vh;
-            padding: 22px;
-            box-sizing: border-box;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+            background: var(--bg-stage);
+            color: #F8FAFC;
+            font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
+            user-select: none;
         }
-        .panel {
-            max-width: 860px;
-            margin: 0 auto;
-            border: 1px solid rgba(148, 163, 184, 0.35);
-            border-radius: 14px;
-            background: rgba(15, 23, 42, 0.8);
-            padding: 18px;
+
+        /* ── AMBIENT SLOW-MOVING STAGE GLOW ──────────────────────── */
+        .ambient {
+            position: fixed;
+            inset: -20%;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
         }
-        h1 { margin: 0 0 8px 0; font-size: 1.35rem; }
-        #songTitle { color: #cbd5e1; margin: 0 0 14px 0; }
-        #statusRow {
+
+        .ambient-orb {
+            position: absolute;
+            border-radius: 50%;
+            filter: blur(110px);
+            opacity: 0.34;
+            will-change: transform;
+        }
+
+        .orb-1 {
+            width: 58vw;
+            height: 58vw;
+            left: -6vw;
+            bottom: -14vw;
+            background: radial-gradient(circle, rgba(99, 102, 241, 0.65) 0%, rgba(99, 102, 241, 0) 70%);
+            animation: driftA 26s ease-in-out infinite alternate;
+        }
+
+        .orb-2 {
+            width: 54vw;
+            height: 54vw;
+            right: -8vw;
+            bottom: -4vw;
+            background: radial-gradient(circle, rgba(255, 94, 126, 0.48) 0%, rgba(255, 94, 126, 0) 70%);
+            animation: driftB 31s ease-in-out infinite alternate;
+        }
+
+        .orb-3 {
+            width: 48vw;
+            height: 40vw;
+            left: 26vw;
+            top: -12vw;
+            background: radial-gradient(circle, rgba(252, 211, 77, 0.24) 0%, rgba(252, 211, 77, 0) 70%);
+            animation: driftC 36s ease-in-out infinite alternate;
+        }
+
+        @keyframes driftA {
+            0%   { transform: translate(0, 0) scale(1); }
+            100% { transform: translate(12vw, -8vh) scale(1.14); }
+        }
+        @keyframes driftB {
+            0%   { transform: translate(0, 0) scale(1.06); }
+            100% { transform: translate(-11vw, -10vh) scale(0.94); }
+        }
+        @keyframes driftC {
+            0%   { transform: translate(-6vw, 0) scale(0.95); }
+            100% { transform: translate(8vw, 12vh) scale(1.12); }
+        }
+
+        /* Subtle vignette for living-room depth */
+        .vignette {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 1;
+            background: radial-gradient(ellipse at 50% 56%, transparent 38%, rgba(4, 4, 9, 0.68) 100%);
+        }
+
+        /* ── STAGE LAYOUT ────────────────────────────────────────── */
+        .stage {
+            position: relative;
+            z-index: 2;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+
+        /* Ultra-minimal floating header */
+        .stage-hud {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 12px;
-            margin-bottom: 12px;
-            font-size: 0.94rem;
-            color: #cbd5e1;
+            padding: 22px 34px;
+            pointer-events: none;
+            z-index: 10;
         }
+
+        .hud-song {
+            max-width: 72vw;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        #songTitle {
+            margin: 0;
+            font-size: clamp(0.95rem, 1.35vw, 1.25rem);
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            color: rgba(248, 250, 252, 0.72);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-shadow: 0 2px 16px rgba(0, 0, 0, 0.6);
+        }
+
+        #songArtist {
+            font-size: clamp(0.75rem, 0.95vw, 0.9rem);
+            font-weight: 500;
+            color: rgba(248, 250, 252, 0.42);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
         #playbackState {
-            padding: 4px 10px;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 16px;
             border-radius: 999px;
+            background: rgba(15, 15, 25, 0.68);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: #FDE68A;
+            font-size: 0.82rem;
             font-weight: 700;
-            letter-spacing: 0.02em;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
         }
-        .state-playing {
-            background: #14532d;
-            color: #dcfce7;
+
+        #playbackState.visible {
+            display: inline-flex;
         }
-        .state-paused {
-            background: #7f1d1d;
-            color: #fee2e2;
+
+        .state-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #FCD34D;
+            box-shadow: 0 0 10px rgba(252, 211, 77, 0.75);
         }
-        .state-idle {
-            background: #334155;
-            color: #cbd5e1;
-        }
-        #debug {
-            margin-top: 14px;
-            border: 1px solid rgba(100, 116, 139, 0.5);
-            border-radius: 10px;
-            background: rgba(2, 6, 23, 0.7);
-            padding: 10px;
-            font-family: Consolas, monospace;
-            font-size: 0.84rem;
-            white-space: pre-wrap;
-            color: #cbd5e1;
-            min-height: 130px;
-        }
-        #pitchCanvas {
+
+        /* ── TOP PITCH GUIDE (28% HEIGHT) ────────────────────────── */
+        .pitch-zone {
+            position: relative;
             width: 100%;
-            height: 240px;
-            background: rgba(2, 6, 23, 0.7);
-            border-radius: 10px;
-            margin-top: 14px;
-            border: 1px solid rgba(100, 116, 139, 0.5);
+            height: 29vh;
+            min-height: 150px;
+            flex-shrink: 0;
+            padding-top: 48px;
+            overflow: hidden;
+            /* Soft bottom fade into the lyric space */
+            mask-image: linear-gradient(to bottom, black 0%, black 82%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, black 0%, black 82%, transparent 100%);
         }
-        #lyrics {
-            margin-top: 20px;
-            max-height: 60vh;
-            overflow-y: auto;
-            border: 1px solid rgba(100, 116, 139, 0.5);
-            border-radius: 10px;
-            padding: 16px;
-            line-height: 1.6;
-            background: rgba(2, 6, 23, 0.7);
-            font-size: 48pt;
+
+        #pitchCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
         }
-        .idle-hint {
-            color: #94a3b8;
-            font-size: 1.1rem;
+
+        /* ── APPLE MUSIC-STYLE LYRICS (BOTTOM 65–71% HEIGHT) ─────── */
+        .lyrics-zone {
+            position: relative;
+            flex: 1;
+            min-height: 0;
+            width: 100%;
+            padding: 0 clamp(32px, 7vw, 128px);
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 80%, transparent 100%);
+            -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 18%, black 80%, transparent 100%);
+        }
+
+        .lyrics-viewport {
+            position: relative;
+            width: 100%;
+            max-width: 1220px;
+            height: 100%;
+            overflow: hidden;
+        }
+
+        .lyrics-track {
+            position: relative;
+            width: 100%;
+            will-change: transform;
+            transition: transform 0.58s cubic-bezier(0.22, 1, 0.36, 1);
+            padding-top: 12vh;
+            padding-bottom: 42vh;
+        }
+
+        .lyric-line {
+            margin: 0;
+            padding: clamp(14px, 2.2vh, 26px) 0;
             text-align: center;
-            padding: 24px 0;
-        }
-        .line {
-            opacity: 0.45;
-            transition: all 0.2s ease;
-            margin: 2px 0;
-            font-size: 2.06rem;
-        }
-        .line.active {
-            opacity: 1;
-            color: #fde68a;
-            transform: translateX(4px);
+            font-size: clamp(2rem, 4.1vw, 3.85rem);
             font-weight: 700;
+            line-height: 1.24;
+            letter-spacing: -0.025em;
+            color: rgba(248, 250, 252, 0.92);
+            opacity: 0.36;
+            filter: blur(1.4px);
+            transform: scale(0.92);
+            transform-origin: center center;
+            transition:
+                opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                filter 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+                color 0.35s ease,
+                text-shadow 0.45s ease;
+        }
+
+        .lyric-line.active {
+            opacity: 1;
+            filter: blur(0);
+            transform: scale(1);
+            color: var(--text-active);
+            font-weight: 800;
+            text-shadow:
+                0 0 28px rgba(252, 211, 77, 0.34),
+                0 4px 24px rgba(0, 0, 0, 0.55);
+        }
+
+        .lyric-line.near {
+            opacity: 0.46;
+            filter: blur(0.6px);
+            transform: scale(0.95);
+        }
+
+        .lyric-line.far {
+            opacity: 0.24;
+            filter: blur(2.2px);
+            transform: scale(0.89);
+        }
+
+        .idle-hint {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            text-align: center;
+            color: rgba(248, 250, 252, 0.46);
+            padding: 0 32px;
+        }
+
+        .idle-hint-title {
+            font-size: clamp(1.5rem, 2.8vw, 2.4rem);
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            color: rgba(248, 250, 252, 0.72);
+        }
+
+        .idle-hint-sub {
+            font-size: clamp(0.9rem, 1.25vw, 1.1rem);
+            font-weight: 500;
+            color: rgba(248, 250, 252, 0.36);
+        }
+
+        /* Optional debug overlay (hidden unless DEBUG_ENABLED) */
+        #debug {
+            position: fixed;
+            bottom: 16px;
+            right: 16px;
+            max-width: 420px;
+            max-height: 220px;
+            overflow: auto;
+            z-index: 50;
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            border-radius: 10px;
+            background: rgba(8, 8, 16, 0.85);
+            padding: 10px 12px;
+            font-family: Consolas, monospace;
+            font-size: 0.72rem;
+            white-space: pre-wrap;
+            color: #CBD5E1;
+            display: none;
         }
     </style>
 </head>
 <body>
-    <div class="panel">
-        <h1>Now Singing</h1>
-        <p id="songTitle">Waiting for song from Control Panel...</p>
-        <div id="statusRow">
-            <span id="timeLabel">00:00</span>
-            <span id="playbackState" class="state-idle">Idle</span>
-        </div>
-        <div id="debug" style="display: none;"></div>
-        <canvas id="pitchCanvas"></canvas>
-        <div id="lyrics"><div class="idle-hint">Waiting for song from Control Panel...</div></div>
+    <div class="ambient" aria-hidden="true">
+        <div class="ambient-orb orb-1"></div>
+        <div class="ambient-orb orb-2"></div>
+        <div class="ambient-orb orb-3"></div>
     </div>
+    <div class="vignette" aria-hidden="true"></div>
+
+    <div class="stage">
+        <header class="stage-hud">
+            <div class="hud-song">
+                <h1 id="songTitle">Ready to sing</h1>
+                <span id="songArtist"></span>
+            </div>
+            <div id="playbackState">
+                <span class="state-dot"></span>
+                <span id="playbackStateText">Paused</span>
+            </div>
+        </header>
+
+        <section class="pitch-zone" aria-hidden="true">
+            <canvas id="pitchCanvas"></canvas>
+        </section>
+
+        <main class="lyrics-zone">
+            <div id="lyricsViewport" class="lyrics-viewport">
+                <div id="lyricsTrack" class="lyrics-track"></div>
+                <div id="idleHint" class="idle-hint">
+                    <div class="idle-hint-title">Calvin's Karaoke Stage</div>
+                    <div class="idle-hint-sub">Play a song from the control panel to begin</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <div id="debug"></div>
+
     <script>
         __SHARED_LYRICS_JS__
         __VIEWER_SYNC_JS__
 
+        const NOISE_RE = /\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|official\s+visualizer|music\s+video|lyric\s+video|lyrics?|audio|visualizer|visual|mv|hd|hq|4k|4k\s+remaster|remastered|remaster|live\s+performance|explicit|clean|version|video\s+official)\s*[\)\]]\s*/gi;
+
+        function cleanSongMeta(raw) {
+            const cleaned = String(raw || '').replace(NOISE_RE, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s\-–—]+|[\s\-–—]+$/g, '') || String(raw || '');
+            for (const sep of [' - ', ' – ', ' — ']) {
+                const idx = cleaned.indexOf(sep);
+                if (idx > 0) {
+                    const artist = cleaned.slice(0, idx).trim();
+                    const title = cleaned.slice(idx + sep.length).trim();
+                    if (artist && title) return { title, artist };
+                }
+            }
+            return { title: cleaned, artist: '' };
+        }
+
         const titleEl = document.getElementById('songTitle');
-        const lyricsEl = document.getElementById('lyrics');
-        const debugEl = document.getElementById('debug');
-        const timeLabelEl = document.getElementById('timeLabel');
+        const songArtistEl = document.getElementById('songArtist');
         const playbackStateEl = document.getElementById('playbackState');
+        const playbackStateTextEl = document.getElementById('playbackStateText');
+        const lyricsViewport = document.getElementById('lyricsViewport');
+        const lyricsTrack = document.getElementById('lyricsTrack');
+        const idleHint = document.getElementById('idleHint');
+        const debugEl = document.getElementById('debug');
         const pitchCanvas = document.getElementById('pitchCanvas');
         const pitchCtx = pitchCanvas.getContext('2d');
 
@@ -130,19 +396,13 @@
         let debugLines = [];
 
         let lyricRows = [];
+        let lyricNodes = [];
+        let activeLyricIndex = -2;
         let currentConfidenceThreshold = 0.5;
         let currentSongTitle = null;
         let pitchData = [];
         let usingNativeMic = false;
-
-        const lyricWindow = window.createKaraokeLyricWindow({
-            lyricsEl,
-            visibleLines: 6,
-            lineClassName: 'line',
-            activeClassName: 'active',
-            emptyMessage: 'No synced lyrics found for this song.',
-            smoothScroll: true,
-        });
+        let smoothedMicY = null;
 
         const MIC_RMS_THRESHOLD = 0.005;
         const MIN_PITCH_HZ = 65;
@@ -165,13 +425,9 @@
             const stamp = new Date().toLocaleTimeString();
             let line = `${stamp} | ${message}`;
             if (meta !== null) {
-                try {
-                    line += ` | ${JSON.stringify(meta)}`;
-                } catch (error) {
-                    line += ' | <meta-json-error>';
-                }
+                try { line += ` | ${JSON.stringify(meta)}`; } catch (e) { line += ' | <meta-json-error>'; }
             }
-            debugLines = [...debugLines, line].slice(-14);
+            debugLines = [...debugLines, line].slice(-12);
             const state = viewerController ? viewerController.getState() : null;
             const summary = {
                 currentTime: viewerController ? Number(viewerController.getTimelineTime()).toFixed(2) : '0.00',
@@ -181,13 +437,95 @@
             debugEl.textContent = `Debug\n${debugLines.join('\n')}\n\nPlaybackState: ${JSON.stringify(summary)}`;
         }
 
-        function formatTime(seconds) {
-            const clamped = Math.max(0, Math.floor(Number(seconds || 0)));
-            const minutes = Math.floor(clamped / 60);
-            const secs = clamped % 60;
-            return `${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        // ── Apple Music-Style Smooth Scrolling Lyrics ─────────────
+        function setLyricRows(rows) {
+            lyricRows = Array.isArray(rows) ? rows : [];
+            lyricNodes = [];
+            activeLyricIndex = -2;
+            lyricsTrack.innerHTML = '';
+            lyricsTrack.style.transform = 'translateY(0px)';
+
+            if (!currentSongTitle) {
+                idleHint.style.display = 'flex';
+                idleHint.querySelector('.idle-hint-title').textContent = "Calvin's Karaoke Stage";
+                idleHint.querySelector('.idle-hint-sub').textContent = 'Play a song from the control panel to begin';
+                return;
+            }
+
+            if (!lyricRows.length) {
+                idleHint.style.display = 'flex';
+                idleHint.querySelector('.idle-hint-title').textContent = 'Instrumental';
+                idleHint.querySelector('.idle-hint-sub').textContent = 'No synced lyrics for this track';
+                return;
+            }
+
+            idleHint.style.display = 'none';
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < lyricRows.length; i += 1) {
+                const p = document.createElement('p');
+                p.className = 'lyric-line';
+                p.textContent = String(lyricRows[i].text || '');
+                p.dataset.index = String(i);
+                frag.appendChild(p);
+                lyricNodes.push(p);
+            }
+            lyricsTrack.appendChild(frag);
+            highlightLyrics(viewerController ? viewerController.getTimelineTime() : 0, true);
         }
 
+        function centerLyricIndex(index, instant = false) {
+            if (!lyricNodes.length) return;
+            const targetIdx = Math.max(0, Math.min(index, lyricNodes.length - 1));
+            const targetEl = lyricNodes[targetIdx];
+            const viewportH = lyricsViewport.clientHeight || window.innerHeight * 0.65;
+            const anchorY = viewportH * 0.42;
+            const targetCenter = targetEl.offsetTop + targetEl.offsetHeight * 0.5;
+            const offset = Math.round(anchorY - targetCenter);
+
+            if (instant) {
+                const prev = lyricsTrack.style.transition;
+                lyricsTrack.style.transition = 'none';
+                lyricsTrack.style.transform = `translate3d(0, ${offset}px, 0)`;
+                void lyricsTrack.offsetHeight;
+                lyricsTrack.style.transition = prev || '';
+            } else {
+                lyricsTrack.style.transform = `translate3d(0, ${offset}px, 0)`;
+            }
+        }
+
+        function highlightLyrics(currentTime, force = false) {
+            if (!lyricNodes.length) return;
+
+            let index = -1;
+            for (let i = 0; i < lyricRows.length; i += 1) {
+                if (Number(currentTime || 0) >= Number(lyricRows[i].time || 0)) {
+                    index = i;
+                } else {
+                    break;
+                }
+            }
+
+            if (index === activeLyricIndex && !force) return;
+            activeLyricIndex = index;
+
+            const focusIdx = index < 0 ? 0 : index;
+            for (let i = 0; i < lyricNodes.length; i += 1) {
+                const el = lyricNodes[i];
+                const dist = Math.abs(i - focusIdx);
+                el.classList.remove('active', 'near', 'far');
+                if (index >= 0 && i === index) {
+                    el.classList.add('active');
+                } else if (dist === 1) {
+                    el.classList.add('near');
+                } else if (dist >= 3) {
+                    el.classList.add('far');
+                }
+            }
+
+            centerLyricIndex(focusIdx, force);
+        }
+
+        // ── Microphone Pitch Tracking (Browser Fallback) ──────────
         function frequencyToNote(frequencyHz) {
             const freq = Number(frequencyHz || 0);
             if (!Number.isFinite(freq) || freq <= 0) return '';
@@ -200,12 +538,8 @@
         function autoCorrelatePitch(buffer, sampleRate) {
             const length = buffer.length;
             if (!length) return 0;
-
             let rms = 0;
-            for (let i = 0; i < length; i += 1) {
-                const value = buffer[i];
-                rms += value * value;
-            }
+            for (let i = 0; i < length; i += 1) rms += buffer[i] * buffer[i];
             rms = Math.sqrt(rms / length);
             if (rms < MIC_RMS_THRESHOLD) return 0;
 
@@ -223,7 +557,6 @@
                     bestOffset = offset;
                 }
             }
-
             if (bestOffset <= 0 || bestCorrelation < 0.88) return 0;
             const frequency = sampleRate / bestOffset;
             if (frequency < MIN_PITCH_HZ || frequency > MAX_PITCH_HZ) return 0;
@@ -256,18 +589,11 @@
         async function initMicrophonePitchTracking() {
             if (usingNativeMic || micState.initialized) return;
             micState.initialized = true;
-            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-                writeDebug('micUnsupported');
-                return;
-            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
 
             try {
                 const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: {
-                        echoCancellation: false,
-                        noiseSuppression: false,
-                        autoGainControl: false,
-                    }
+                    audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
                 });
                 const audioContext = new (window.AudioContext || window.webkitAudioContext)();
                 const source = audioContext.createMediaStreamSource(stream);
@@ -284,12 +610,8 @@
                 const tickMic = () => {
                     if (!micState.active || !micState.analyser) return;
                     micState.analyser.getFloatTimeDomainData(timeDomain);
-
                     let rms = 0;
-                    for (let i = 0; i < timeDomain.length; i += 1) {
-                        const sample = timeDomain[i];
-                        rms += sample * sample;
-                    }
+                    for (let i = 0; i < timeDomain.length; i += 1) rms += timeDomain[i] * timeDomain[i];
                     rms = Math.sqrt(rms / timeDomain.length);
                     micState.volumeRms = rms;
 
@@ -303,127 +625,184 @@
                     }
                     micState.rafId = window.requestAnimationFrame(tickMic);
                 };
-
                 tickMic();
-                writeDebug('micReady');
             } catch (error) {
                 writeDebug('micInitFailed', { message: String(error) });
             }
         }
 
+        // ── Modern Glowing Pitch Ribbon ───────────────────────────
         function resizePitchCanvas() {
-            const containerWidth = Math.max(200, pitchCanvas.parentElement.clientWidth - 36);
-            pitchCanvas.width = containerWidth;
-            pitchCanvas.height = 240;
+            const rect = pitchCanvas.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const targetW = Math.max(200, Math.round(rect.width * dpr));
+            const targetH = Math.max(100, Math.round(rect.height * dpr));
+            if (pitchCanvas.width !== targetW || pitchCanvas.height !== targetH) {
+                pitchCanvas.width = targetW;
+                pitchCanvas.height = targetH;
+            }
+            return { width: rect.width, height: rect.height, dpr };
+        }
+
+        function traceSmoothRibbon(ctx, pts) {
+            if (pts.length < 2) return;
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let i = 1; i < pts.length - 1; i += 1) {
+                const xc = (pts[i].x + pts[i + 1].x) * 0.5;
+                const yc = (pts[i].y + pts[i + 1].y) * 0.5;
+                ctx.quadraticCurveTo(pts[i].x, pts[i].y, xc, yc);
+            }
+            const last = pts[pts.length - 1];
+            ctx.lineTo(last.x, last.y);
         }
 
         function drawPitch(currentTime) {
-            resizePitchCanvas();
+            const { width, height, dpr } = resizePitchCanvas();
             const ctx = pitchCtx;
-            const width = pitchCanvas.width;
-            const height = pitchCanvas.height;
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, width, height);
 
-            // Always clear canvas first so switching to idle or pitch-less songs leaves no stale lines
-            ctx.fillStyle = 'rgba(2, 6, 23, 0.7)';
-            ctx.fillRect(0, 0, width, height);
-
-            if (!pitchData.length) return;
-
-            const offset = 50;
-            const viewStart = currentTime;
-            const viewEnd = currentTime + 10;
-            const pointsInView = pitchData.filter(d => d.time >= viewStart && d.time <= viewEnd);
-
-            const timeToX = (t) => offset + ((t - viewStart) / 10) * (width - offset);
-            const freqToY = (freq) => {
-                if (freq <= 0) return height;
-                const midi = 12 * (Math.log2(freq / 440)) + 69;
-                const normalized = Math.max(0, Math.min(1, (midi - 40) / 60));
-                return height - (normalized * height) - 10;
-            };
-
-            ctx.strokeStyle = 'rgba(100, 116, 139, 0.3)';
+            // Soft, barely-visible horizontal guide lines (no spreadsheet grid, no note labels)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
             ctx.lineWidth = 1;
-
-            const noteInfo = [
-                { midi: 40, name: 'E2' }, { midi: 43, name: 'G2' }, { midi: 46, name: 'A#2' },
-                { midi: 48, name: 'C3' }, { midi: 50, name: 'D3' }, { midi: 53, name: 'F3' },
-                { midi: 55, name: 'G3' }, { midi: 58, name: 'A#3' }, { midi: 60, name: 'C4' },
-                { midi: 62, name: 'D4' }, { midi: 65, name: 'F4' }, { midi: 67, name: 'G4' },
-                { midi: 70, name: 'A#4' }, { midi: 72, name: 'C5' }, { midi: 75, name: 'D5' },
-                { midi: 79, name: 'F5' }, { midi: 83, name: 'G5' }
-            ];
-            const everyOtherNote = noteInfo.filter((_, i) => i % 2 === 0);
-            for (const n of everyOtherNote) {
-                const freq = 440 * Math.pow(2, (n.midi - 69) / 12);
-                const y = freqToY(freq);
+            const guides = 5;
+            for (let i = 1; i <= guides; i += 1) {
+                const y = (height / (guides + 1)) * i;
                 ctx.beginPath();
-                ctx.moveTo(10, y);
+                ctx.moveTo(0, y);
                 ctx.lineTo(width, y);
                 ctx.stroke();
-                ctx.fillStyle = 'rgba(148, 163, 184, 0.7)';
-                ctx.font = '10px Segoe UI, sans-serif';
-                ctx.textAlign = 'left';
-                ctx.textBaseline = 'middle';
-                ctx.fillText(n.name, 8, y);
             }
 
-            for (let sec = 0; sec <= 10; sec += 2) {
-                const x = timeToX(viewStart + sec);
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, height);
-                ctx.stroke();
+            if (!pitchData.length) {
+                ctx.restore();
+                return;
             }
 
-            if (pointsInView.length >= 2) {
-                ctx.strokeStyle = '#fde68a';
-                ctx.lineWidth = 2;
-                let inSegment = false;
-                for (let i = 0; i < pointsInView.length; i++) {
-                    const d = pointsInView[i];
-                    const x = timeToX(d.time);
-                    const y = freqToY(d.frequency);
-                    const isVoiced = d.frequency > 0 && d.confidence >= currentConfidenceThreshold;
-                    if (isVoiced) {
-                        if (!inSegment) {
-                            ctx.beginPath();
-                            ctx.moveTo(x, y);
-                            inSegment = true;
-                        } else {
-                            ctx.lineTo(x, y);
-                        }
-                    } else if (inSegment) {
-                        ctx.stroke();
-                        inSegment = false;
+            const playheadX = Math.max(84, width * 0.14);
+            const lookBehind = 1.6;
+            const lookAhead = 8.4;
+            const totalWindow = lookBehind + lookAhead;
+            const viewStart = currentTime - lookBehind;
+            const viewEnd = currentTime + lookAhead;
+
+            const timeToX = (t) => ((t - viewStart) / totalWindow) * width;
+            const freqToY = (freq) => {
+                if (freq <= 0) return height;
+                const midi = 12 * Math.log2(freq / 440) + 69;
+                const normalized = Math.max(0.05, Math.min(0.95, (midi - 40) / 56));
+                return height - normalized * (height - 20) - 10;
+            };
+
+            // Group voiced points into smooth continuous segments
+            const segments = [];
+            let currentSeg = [];
+            let lastTime = -1;
+            for (let i = 0; i < pitchData.length; i += 1) {
+                const d = pitchData[i];
+                if (d.time < viewStart - 0.25) continue;
+                if (d.time > viewEnd + 0.25) break;
+                const isVoiced = d.frequency > 0 && d.confidence >= currentConfidenceThreshold;
+                if (isVoiced) {
+                    if (currentSeg.length && (d.time - lastTime) > 0.22) {
+                        segments.push(currentSeg);
+                        currentSeg = [];
                     }
+                    currentSeg.push({ x: timeToX(d.time), y: freqToY(d.frequency) });
+                    lastTime = d.time;
+                } else if (currentSeg.length) {
+                    segments.push(currentSeg);
+                    currentSeg = [];
                 }
-                if (inSegment) ctx.stroke();
+            }
+            if (currentSeg.length) segments.push(currentSeg);
+
+            // Soft gradient fill beneath ribbon
+            const fillGrad = ctx.createLinearGradient(0, 0, 0, height);
+            fillGrad.addColorStop(0, 'rgba(252, 211, 77, 0.24)');
+            fillGrad.addColorStop(0.5, 'rgba(99, 102, 241, 0.14)');
+            fillGrad.addColorStop(1, 'rgba(99, 102, 241, 0.0)');
+
+            // Ribbon stroke gradient
+            const lineGrad = ctx.createLinearGradient(0, 0, width, 0);
+            lineGrad.addColorStop(0, 'rgba(129, 140, 248, 0.35)');
+            lineGrad.addColorStop(Math.max(0.05, Math.min(0.95, playheadX / width)), '#FDE68A');
+            lineGrad.addColorStop(1, 'rgba(129, 140, 248, 0.78)');
+
+            for (const seg of segments) {
+                if (seg.length < 2) continue;
+
+                // Fill beneath segment
+                ctx.save();
+                ctx.beginPath();
+                traceSmoothRibbon(ctx, seg);
+                ctx.lineTo(seg[seg.length - 1].x, height);
+                ctx.lineTo(seg[0].x, height);
+                ctx.closePath();
+                ctx.fillStyle = fillGrad;
+                ctx.fill();
+                ctx.restore();
+
+                // Glowing ribbon stroke
+                ctx.save();
+                ctx.beginPath();
+                traceSmoothRibbon(ctx, seg);
+                ctx.strokeStyle = lineGrad;
+                ctx.lineWidth = 3.5;
+                ctx.lineCap = 'round';
+                ctx.lineJoin = 'round';
+                ctx.shadowColor = 'rgba(252, 211, 77, 0.55)';
+                ctx.shadowBlur = 14;
+                ctx.stroke();
+                ctx.restore();
             }
 
-            ctx.strokeStyle = '#ef4444';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(offset, 0);
-            ctx.lineTo(offset, height);
-            ctx.stroke();
+            // Gently glowing vertical playhead line
+            const phGrad = ctx.createLinearGradient(0, 0, 0, height);
+            phGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+            phGrad.addColorStop(0.25, 'rgba(255, 247, 214, 0.75)');
+            phGrad.addColorStop(0.75, 'rgba(255, 94, 126, 0.6)');
+            phGrad.addColorStop(1, 'rgba(255, 94, 126, 0)');
 
+            ctx.save();
+            ctx.strokeStyle = phGrad;
+            ctx.lineWidth = 2;
+            ctx.shadowColor = 'rgba(255, 232, 163, 0.65)';
+            ctx.shadowBlur = 14;
+            ctx.beginPath();
+            ctx.moveTo(playheadX, 0);
+            ctx.lineTo(playheadX, height);
+            ctx.stroke();
+            ctx.restore();
+
+            // Live microphone pitch marker
             const micVisible = micState.active && micState.volumeRms >= MIC_RMS_THRESHOLD && micState.frequencyHz > 0;
             if (micVisible) {
-                const micY = freqToY(micState.frequencyHz);
-                ctx.fillStyle = '#f8fafc';
+                const rawY = freqToY(micState.frequencyHz);
+                smoothedMicY = smoothedMicY === null ? rawY : smoothedMicY + (rawY - smoothedMicY) * 0.35;
+
+                // Soft outer halo
+                ctx.save();
+                const halo = ctx.createRadialGradient(playheadX, smoothedMicY, 2, playheadX, smoothedMicY, 20);
+                halo.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+                halo.addColorStop(0.4, 'rgba(255, 94, 126, 0.45)');
+                halo.addColorStop(1, 'rgba(255, 94, 126, 0)');
+                ctx.fillStyle = halo;
                 ctx.beginPath();
-                ctx.arc(offset, micY, 4, 0, Math.PI * 2);
+                ctx.arc(playheadX, smoothedMicY, 20, 0, Math.PI * 2);
                 ctx.fill();
 
-                if (micState.note) {
-                    ctx.fillStyle = '#fca5a5';
-                    ctx.font = '11px Segoe UI, sans-serif';
-                    ctx.textAlign = 'left';
-                    ctx.textBaseline = 'middle';
-                    ctx.fillText(micState.note, offset + 8, micY);
-                }
+                ctx.fillStyle = '#FFFFFF';
+                ctx.beginPath();
+                ctx.arc(playheadX, smoothedMicY, 5.5, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            } else {
+                smoothedMicY = null;
             }
+
+            ctx.restore();
         }
 
         async function loadPitchData(pitchUrl) {
@@ -440,14 +819,14 @@
                 }
                 const csvText = await response.text();
                 const lines = csvText.trim().split('\n');
-                pitchData = lines.slice(1).map(line => {
+                pitchData = lines.slice(1).map((line) => {
                     const [timeStr, freqStr, confStr] = line.split(',');
                     return {
                         time: parseFloat(timeStr) || 0,
                         frequency: parseFloat(freqStr) || 0,
-                        confidence: parseFloat(confStr) || 0
+                        confidence: parseFloat(confStr) || 0,
                     };
-                }).filter(d => !isNaN(d.time));
+                }).filter((d) => !isNaN(d.time));
                 drawPitch(viewerController ? viewerController.getTimelineTime() : 0);
             } catch (error) {
                 pitchData = [];
@@ -455,34 +834,33 @@
         }
 
         function updateBadge(status) {
-            playbackStateEl.classList.remove('state-playing', 'state-paused', 'state-idle');
-            if (status === 'playing') {
-                playbackStateEl.textContent = 'Playing';
-                playbackStateEl.classList.add('state-playing');
-            } else if (status === 'paused' || status === 'stopped') {
-                playbackStateEl.textContent = status === 'stopped' ? 'Stopped' : 'Paused';
-                playbackStateEl.classList.add('state-paused');
+            // Only show pill badge when paused or stopped (keep stage ultra-clean during playback)
+            if (status === 'paused' || status === 'stopped') {
+                playbackStateTextEl.textContent = status === 'stopped' ? 'Stopped' : 'Paused';
+                playbackStateEl.classList.add('visible');
             } else {
-                playbackStateEl.textContent = 'Idle';
-                playbackStateEl.classList.add('state-idle');
+                playbackStateEl.classList.remove('visible');
             }
         }
 
+        // ── Viewer Sync Controller ────────────────────────────────
         const viewerController = window.createKaraokeViewerController({
             onLoadSong: (song) => {
                 if (!song) {
                     currentSongTitle = null;
-                    titleEl.textContent = 'Waiting for song from Control Panel...';
+                    titleEl.textContent = 'Ready to sing';
+                    songArtistEl.textContent = '';
                     lyricRows = [];
                     pitchData = [];
-                    lyricsEl.innerHTML = '<div class="idle-hint">Waiting for song from Control Panel...</div>';
+                    setLyricRows([]);
                     drawPitch(0);
                     return;
                 }
                 currentSongTitle = song.title || null;
-                titleEl.textContent = song.title || 'Unknown song';
-                lyricRows = Array.isArray(song.lyrics) ? song.lyrics : [];
-                lyricWindow.setRows(lyricRows);
+                const meta = cleanSongMeta(song.title || 'Unknown song');
+                titleEl.textContent = meta.title;
+                songArtistEl.textContent = meta.artist;
+                setLyricRows(Array.isArray(song.lyrics) ? song.lyrics : []);
                 loadPitchData(song.pitchUrl || null);
                 writeDebug('applySong', {
                     title: song.title || null,
@@ -491,11 +869,7 @@
                 });
             },
             onLyricsUpdate: (lyrics) => {
-                lyricRows = Array.isArray(lyrics) ? lyrics : [];
-                lyricWindow.setRows(lyricRows);
-                if (currentSongTitle && lyricRows.length) {
-                    lyricWindow.highlight(viewerController.getTimelineTime());
-                }
+                setLyricRows(Array.isArray(lyrics) ? lyrics : []);
                 writeDebug('updateLyrics', {
                     title: currentSongTitle,
                     lyricCount: lyricRows.length,
@@ -511,13 +885,11 @@
                         usingNativeMic = true;
                         stopBrowserMicTracking();
                         micState.active = true;
-                        writeDebug('micMode', { mode: 'native', backend: snapshot.audioBackend });
                     }
                 } else {
                     if (usingNativeMic) {
                         usingNativeMic = false;
                         micState.active = false;
-                        writeDebug('micMode', { mode: 'browser' });
                     }
                     initMicrophonePitchTracking();
                 }
@@ -531,9 +903,8 @@
                 micState.note = String(data.note || '');
             },
             onRender: (currentTime) => {
-                timeLabelEl.textContent = formatTime(currentTime);
-                if (currentSongTitle && lyricRows.length) {
-                    lyricWindow.highlight(currentTime);
+                if (currentSongTitle && lyricNodes.length) {
+                    highlightLyrics(currentTime, false);
                 }
                 drawPitch(currentTime);
             },
@@ -541,6 +912,7 @@
         });
 
         window.addEventListener('resize', () => {
+            if (lyricNodes.length) centerLyricIndex(Math.max(0, activeLyricIndex), true);
             drawPitch(viewerController.getTimelineTime());
         });
 
