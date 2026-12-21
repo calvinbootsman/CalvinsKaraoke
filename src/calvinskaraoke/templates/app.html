@@ -1,0 +1,3465 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calvin's Karaoke</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+    <style>
+        :root {
+            --bg-obsidian: #0A0A0F;
+            --bg-surface: #14141F;
+            --bg-surface-hover: #1A1A28;
+            --bg-surface-elevated: rgba(20, 20, 31, 0.92);
+            --bg-dock: rgba(12, 12, 20, 0.90);
+            --border-subtle: rgba(255, 255, 255, 0.08);
+            --border-strong: rgba(255, 255, 255, 0.14);
+            --text-primary: #F8FAFC;
+            --text-secondary: #8A8A9E;
+            --text-muted: #5C5C72;
+            --accent-indigo: #6366F1;
+            --accent-coral: #FF5E7E;
+            --accent-grad: linear-gradient(135deg, #6366F1 0%, #9B5DE5 48%, #FF5E7E 100%);
+            --accent-grad-soft: linear-gradient(135deg, rgba(99, 102, 241, 0.18) 0%, rgba(255, 94, 126, 0.14) 100%);
+            --status-green: #22C55E;
+            --status-amber: #F59E0B;
+            --header-h: 68px;
+            --dock-h: 92px;
+            --queue-w: 400px;
+            --radius-sm: 8px;
+            --radius-md: 12px;
+            --radius-lg: 16px;
+            --radius-pill: 999px;
+            --shadow-pop: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+        }
+
+        * { box-sizing: border-box; }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-obsidian);
+            color: var(--text-primary);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        button, input, select, textarea {
+            font-family: inherit;
+        }
+
+        .tabular {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Subtle ambient glow */
+        body::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background:
+                radial-gradient(640px 360px at 14% -4%, rgba(99, 102, 241, 0.13), transparent 70%),
+                radial-gradient(520px 320px at 88% 8%, rgba(255, 94, 126, 0.09), transparent 70%);
+            z-index: 0;
+        }
+
+        /* Custom sleek scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.10);
+            border-radius: 999px;
+        }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.20); }
+
+        /* ── APP SHELL ─────────────────────────────────────────── */
+        .app-shell {
+            position: relative;
+            z-index: 1;
+            display: grid;
+            grid-template-rows: var(--header-h) 1fr var(--dock-h);
+            width: 100vw;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* ── TOP HEADER BAR ────────────────────────────────────── */
+        .top-header {
+            display: grid;
+            grid-template-columns: auto minmax(260px, 520px) auto;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            padding: 0 22px;
+            background: rgba(10, 10, 15, 0.80);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            border-bottom: 1px solid var(--border-subtle);
+            position: relative;
+            z-index: 30;
+        }
+
+        .brand-group {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        .brand-logo {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: var(--accent-grad);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.35);
+            flex-shrink: 0;
+        }
+
+        .brand-logo svg { width: 18px; height: 18px; color: #fff; }
+
+        .brand-title {
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 1.04rem;
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            color: var(--text-primary);
+            white-space: nowrap;
+        }
+
+        .conn-indicator {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 4px 10px;
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.04);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.72rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            cursor: default;
+            transition: border-color 0.15s ease, color 0.15s ease;
+        }
+
+        .conn-indicator:hover {
+            border-color: var(--border-strong);
+            color: var(--text-primary);
+        }
+
+        .conn-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--status-green);
+            box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+            flex-shrink: 0;
+        }
+
+        .conn-indicator.offline .conn-dot {
+            background: var(--text-muted);
+            box-shadow: none;
+        }
+
+        /* Unified YouTube URL pill */
+        .url-form {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            height: 40px;
+            padding: 4px 4px 4px 14px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+        }
+
+        .url-form:focus-within {
+            border-color: rgba(99, 102, 241, 0.65);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.16);
+            background: #171724;
+        }
+
+        .url-form-icon {
+            color: var(--text-muted);
+            flex-shrink: 0;
+            margin-right: 9px;
+            display: flex;
+            align-items: center;
+        }
+
+        .url-input {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: var(--text-primary);
+            font-size: 0.84rem;
+        }
+
+        .url-input::placeholder { color: var(--text-muted); }
+
+        .url-add-btn {
+            height: 30px;
+            padding: 0 14px;
+            border: none;
+            border-radius: var(--radius-pill);
+            background: var(--accent-grad);
+            color: #fff;
+            font-size: 0.79rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            white-space: nowrap;
+            transition: transform 0.12s ease, filter 0.15s ease, opacity 0.15s ease;
+        }
+
+        .url-add-btn:hover:not(:disabled) { filter: brightness(1.08); }
+        .url-add-btn:active:not(:disabled) { transform: scale(0.97); }
+        .url-add-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .btn-stage {
+            height: 36px;
+            padding: 0 14px;
+            border-radius: var(--radius-pill);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            white-space: nowrap;
+            transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+        }
+
+        .btn-stage:hover {
+            background: rgba(255, 255, 255, 0.10);
+            border-color: rgba(255, 255, 255, 0.22);
+        }
+
+        .btn-stage.connected {
+            border-color: rgba(34, 197, 94, 0.32);
+            background: rgba(34, 197, 94, 0.09);
+        }
+
+        .icon-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border: 1px solid var(--border-subtle);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .icon-btn:hover, .icon-btn.active {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.10);
+            border-color: var(--border-strong);
+        }
+
+        .icon-btn.active {
+            border-color: rgba(99, 102, 241, 0.55);
+            background: rgba(99, 102, 241, 0.16);
+            color: #C7D2FE;
+        }
+
+        /* ── MAIN WORKSPACE (CENTER + RIGHT QUEUE) ─────────────── */
+        .workspace {
+            display: grid;
+            grid-template-columns: 1fr var(--queue-w);
+            min-height: 0;
+            overflow: hidden;
+        }
+
+        /* Center Pane (Library) */
+        .library-pane {
+            display: flex;
+            flex-direction: column;
+            min-width: 0;
+            min-height: 0;
+            padding: 22px 24px 0 24px;
+            overflow: hidden;
+        }
+
+        .library-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 16px;
+            flex-shrink: 0;
+        }
+
+        .library-title-wrap {
+            display: flex;
+            align-items: baseline;
+            gap: 10px;
+        }
+
+        .library-title {
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 1.45rem;
+            font-weight: 800;
+            letter-spacing: -0.03em;
+            margin: 0;
+        }
+
+        .library-count {
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+        }
+
+        .search-wrap {
+            position: relative;
+            width: min(300px, 46vw);
+        }
+
+        .search-wrap svg {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        .search-input {
+            width: 100%;
+            height: 36px;
+            padding: 0 32px 0 36px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            font-size: 0.82rem;
+            outline: none;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .search-input::placeholder { color: var(--text-muted); }
+        .search-input:focus {
+            border-color: rgba(99, 102, 241, 0.55);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+        }
+
+        .search-clear {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            border: none;
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            padding: 0;
+        }
+        .search-clear.visible { display: flex; }
+
+        /* Processing tasks strip */
+        .tasks-strip {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 12px;
+            flex-shrink: 0;
+        }
+        .tasks-strip:empty { display: none; }
+
+        .task-card {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 10px 14px;
+            border-radius: var(--radius-md);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.8rem;
+        }
+        .task-card.error { border-color: rgba(255, 94, 126, 0.45); }
+        .task-card.done { border-color: rgba(34, 197, 94, 0.35); }
+
+        .task-info { flex: 1; min-width: 0; }
+        .task-title {
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .task-msg {
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+        .task-bar {
+            width: 120px;
+            height: 4px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        .task-bar-fill {
+            height: 100%;
+            background: var(--accent-grad);
+            border-radius: 999px;
+            transition: width 0.25s ease;
+        }
+        .task-dismiss {
+            border: none;
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-secondary);
+            border-radius: 6px;
+            padding: 4px 8px;
+            font-size: 0.72rem;
+            cursor: pointer;
+        }
+        .task-dismiss:hover { background: rgba(255, 255, 255, 0.14); color: var(--text-primary); }
+
+        /* Warning inline banner */
+        .warn-banner {
+            display: none;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 12px;
+            padding: 9px 14px;
+            border-radius: var(--radius-md);
+            background: rgba(245, 158, 11, 0.12);
+            border: 1px solid rgba(245, 158, 11, 0.35);
+            color: #FDE68A;
+            font-size: 0.8rem;
+            font-weight: 500;
+            flex-shrink: 0;
+        }
+        .warn-banner.visible { display: flex; }
+
+        /* Library list */
+        .song-list {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 2px 4px 28px 0;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .song-row {
+            display: grid;
+            grid-template-columns: 44px minmax(0, 1fr) auto auto;
+            align-items: center;
+            gap: 14px;
+            padding: 8px 12px;
+            border-radius: var(--radius-md);
+            border: 1px solid transparent;
+            transition: background 0.14s ease, border-color 0.14s ease;
+        }
+
+        .song-dur {
+            font-size: 0.76rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            min-width: 40px;
+            text-align: right;
+        }
+
+        .song-row:hover {
+            background: var(--bg-surface);
+            border-color: var(--border-subtle);
+        }
+
+        .song-row.is-current {
+            background: var(--accent-grad-soft);
+            border-color: rgba(99, 102, 241, 0.32);
+        }
+
+        .song-art {
+            position: relative;
+            width: 44px;
+            height: 44px;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 800;
+            color: rgba(255, 255, 255, 0.92);
+            letter-spacing: -0.02em;
+            overflow: hidden;
+            cursor: pointer;
+            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+            flex-shrink: 0;
+        }
+
+        .song-art-play {
+            position: absolute;
+            inset: 0;
+            background: rgba(10, 10, 15, 0.62);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.14s ease;
+            color: #fff;
+        }
+
+        .song-row:hover .song-art-play { opacity: 1; }
+
+        .song-meta {
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        .song-name {
+            font-size: 0.91rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            letter-spacing: -0.01em;
+        }
+
+        .song-row.is-current .song-name { color: #C7D2FE; }
+
+        .song-artist {
+            font-size: 0.77rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .song-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-row-play {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-primary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.14s ease, transform 0.12s ease, border-color 0.14s ease;
+        }
+        .btn-row-play:hover {
+            background: var(--accent-grad);
+            border-color: transparent;
+            transform: scale(1.06);
+        }
+
+        .btn-row-queue {
+            height: 30px;
+            padding: 0 11px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--text-primary);
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        }
+        .btn-row-queue:hover {
+            background: rgba(99, 102, 241, 0.22);
+            border-color: rgba(99, 102, 241, 0.5);
+        }
+        .btn-row-queue.in-queue {
+            color: var(--text-secondary);
+            border-color: rgba(255, 255, 255, 0.06);
+        }
+
+        .btn-row-more {
+            width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0.55;
+            transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+        }
+        .song-row:hover .btn-row-more { opacity: 1; }
+        .btn-row-more:hover {
+            background: rgba(255, 255, 255, 0.08);
+            color: var(--text-primary);
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 48px 20px;
+            color: var(--text-secondary);
+            gap: 8px;
+        }
+        .empty-state strong { color: var(--text-primary); font-size: 0.92rem; }
+        .empty-state span { font-size: 0.8rem; color: var(--text-muted); }
+
+        /* ── RIGHT SIDEBAR (UNIFIED QUEUE) ─────────────────────── */
+        .queue-sidebar {
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            background: rgba(14, 14, 22, 0.62);
+            border-left: 1px solid var(--border-subtle);
+            overflow: hidden;
+        }
+
+        .queue-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 20px 18px 14px 18px;
+            flex-shrink: 0;
+        }
+
+        .queue-heading {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .queue-heading h2 {
+            margin: 0;
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 0.98rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+
+        .queue-badge {
+            padding: 1px 7px;
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.07);
+            color: var(--text-secondary);
+            font-size: 0.7rem;
+            font-weight: 600;
+        }
+
+        .queue-clear-btn {
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            font-size: 0.74rem;
+            font-weight: 500;
+            cursor: pointer;
+            padding: 4px 6px;
+            border-radius: 6px;
+            transition: color 0.14s ease, background 0.14s ease;
+        }
+        .queue-clear-btn:hover {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.06);
+        }
+
+        .queue-scroll {
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            padding: 0 12px 24px 12px;
+        }
+
+        .queue-section-label {
+            font-size: 0.68rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: var(--text-muted);
+            padding: 6px 8px 6px 8px;
+        }
+
+        /* Pinned Now Playing card */
+        .now-playing-card {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            padding: 10px 12px;
+            margin-bottom: 14px;
+            border-radius: var(--radius-md);
+            background: var(--accent-grad-soft);
+            border: 1px solid rgba(99, 102, 241, 0.32);
+        }
+
+        .viz {
+            width: 22px;
+            height: 18px;
+            display: inline-flex;
+            align-items: flex-end;
+            justify-content: center;
+            gap: 2.5px;
+            flex-shrink: 0;
+        }
+
+        .viz-bar {
+            width: 3px;
+            border-radius: 999px;
+            background: linear-gradient(180deg, var(--accent-coral) 0%, var(--accent-indigo) 100%);
+            height: 5px;
+            transition: height 0.2s ease;
+        }
+
+        .viz.playing .viz-bar:nth-child(1) { animation: vizBounce 0.72s ease-in-out infinite alternate; }
+        .viz.playing .viz-bar:nth-child(2) { animation: vizBounce 0.56s ease-in-out 0.14s infinite alternate; }
+        .viz.playing .viz-bar:nth-child(3) { animation: vizBounce 0.84s ease-in-out 0.28s infinite alternate; }
+
+        @keyframes vizBounce {
+            0% { height: 4px; }
+            100% { height: 16px; }
+        }
+
+        .np-text { min-width: 0; flex: 1; }
+        .np-title {
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .np-artist {
+            font-size: 0.72rem;
+            color: #B4B6D6;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .np-dur {
+            font-size: 0.72rem;
+            color: #B4B6D6;
+            flex-shrink: 0;
+        }
+
+        /* Unified draggable queue list */
+        .queue-list {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+
+        .queue-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 8px 9px 6px;
+            border-radius: 10px;
+            border: 1px solid transparent;
+            background: transparent;
+            transition: background 0.12s ease, border-color 0.12s ease, transform 0.12s ease;
+            user-select: none;
+        }
+
+        .queue-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--border-subtle);
+        }
+
+        .queue-item.dragging {
+            opacity: 0.45;
+            background: rgba(99, 102, 241, 0.14);
+            border-color: rgba(99, 102, 241, 0.45);
+        }
+
+        .queue-item.drag-over {
+            border-top: 2px solid var(--accent-indigo);
+        }
+
+        .drag-handle {
+            color: var(--text-muted);
+            font-size: 13px;
+            line-height: 1;
+            letter-spacing: -2px;
+            padding: 4px 5px;
+            cursor: grab;
+            flex-shrink: 0;
+            transition: color 0.12s ease;
+        }
+        .queue-item:hover .drag-handle { color: var(--text-secondary); }
+        .drag-handle:active { cursor: grabbing; }
+
+        .queue-item-text {
+            min-width: 0;
+            flex: 1;
+            cursor: pointer;
+        }
+
+        .queue-item-title {
+            font-size: 0.82rem;
+            font-weight: 500;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .queue-item-artist {
+            font-size: 0.71rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .queue-item-dur {
+            font-size: 0.71rem;
+            color: var(--text-muted);
+            flex-shrink: 0;
+            min-width: 34px;
+            text-align: right;
+        }
+
+        .queue-remove {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: var(--text-muted);
+            font-size: 15px;
+            line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.12s ease, background 0.12s ease, color 0.12s ease;
+            flex-shrink: 0;
+        }
+
+        .queue-item:hover .queue-remove,
+        .queue-remove:focus-visible { opacity: 1; }
+        .queue-remove:hover {
+            background: rgba(255, 94, 126, 0.18);
+            color: var(--accent-coral);
+        }
+
+        /* ── BOTTOM PERSISTENT PLAYBACK DOCK ──────────────────── */
+        .dock {
+            position: relative;
+            z-index: 40;
+            display: grid;
+            grid-template-columns: minmax(190px, 1fr) minmax(300px, 1.45fr) minmax(250px, 1fr);
+            align-items: center;
+            gap: 20px;
+            padding: 0 22px;
+            background: var(--bg-dock);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        /* Dock Left */
+        .dock-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            min-width: 0;
+        }
+
+        .dock-art {
+            width: 48px;
+            height: 48px;
+            border-radius: 10px;
+            background: linear-gradient(135deg, #222233 0%, #171724 100%);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-weight: 800;
+            font-size: 0.92rem;
+            color: var(--text-primary);
+            flex-shrink: 0;
+        }
+
+        .dock-track { min-width: 0; }
+        .dock-title {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            letter-spacing: -0.01em;
+        }
+        .dock-artist {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            margin-top: 2px;
+        }
+
+        /* Dock Center */
+        .dock-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            width: 100%;
+            max-width: 620px;
+            margin: 0 auto;
+        }
+
+        .transport-btns {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .t-btn {
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+        }
+        .t-btn:hover:not(:disabled) {
+            color: var(--text-primary);
+            background: rgba(255, 255, 255, 0.08);
+        }
+        .t-btn:disabled { opacity: 0.32; cursor: not-allowed; }
+
+        .t-btn-play {
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: none;
+            background: var(--accent-grad);
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            box-shadow: 0 6px 22px rgba(99, 102, 241, 0.42);
+            transition: transform 0.14s ease, filter 0.14s ease, opacity 0.14s ease;
+        }
+        .t-btn-play:hover:not(:disabled) {
+            transform: scale(1.06);
+            filter: brightness(1.08);
+        }
+        .t-btn-play:active:not(:disabled) { transform: scale(0.96); }
+        .t-btn-play:disabled { opacity: 0.35; cursor: not-allowed; box-shadow: none; }
+
+        .scrubber-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+        }
+
+        .time-stamp {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            min-width: 36px;
+        }
+        .time-stamp.right { text-align: right; }
+
+        /* Slim interactive scrubber */
+        .scrub-range {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            height: 4px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            outline: none;
+            cursor: pointer;
+            transition: height 0.12s ease;
+        }
+        .scrub-range:hover { height: 5px; }
+        .scrub-range:disabled { opacity: 0.4; cursor: not-allowed; }
+        .scrub-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 0 8px rgba(0, 0, 0, 0.55);
+            opacity: 0;
+            transition: opacity 0.12s ease, transform 0.12s ease;
+        }
+        .scrub-range:hover::-webkit-slider-thumb,
+        .scrub-range:active::-webkit-slider-thumb {
+            opacity: 1;
+            transform: scale(1.08);
+        }
+        .scrub-range::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border: none;
+            border-radius: 50%;
+            background: #fff;
+        }
+
+        /* Dock Right */
+        .dock-right {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 14px;
+        }
+
+        .mini-sliders {
+            display: flex;
+            flex-direction: column;
+            gap: 7px;
+            width: 158px;
+        }
+
+        .pill-slider-row {
+            display: grid;
+            grid-template-columns: 34px 1fr 34px;
+            align-items: center;
+            gap: 7px;
+            font-size: 0.68rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+
+        .pill-slider-val {
+            text-align: right;
+            font-size: 0.68rem;
+            color: var(--text-secondary);
+        }
+
+        .pill-range {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 100%;
+            height: 5px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.12);
+            outline: none;
+            cursor: pointer;
+        }
+        .pill-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #F8FAFC;
+            border: 2px solid var(--accent-indigo);
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+            cursor: pointer;
+        }
+        .pill-range.coral::-webkit-slider-thumb { border-color: var(--accent-coral); }
+
+        .btn-mixer {
+            height: 36px;
+            padding: 0 13px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            white-space: nowrap;
+            transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .btn-mixer:hover { background: rgba(255, 255, 255, 0.10); border-color: var(--border-strong); }
+        .btn-mixer.active {
+            background: rgba(99, 102, 241, 0.22);
+            border-color: rgba(99, 102, 241, 0.6);
+            color: #E0E7FF;
+        }
+
+        /* ── POPOVERS (MIXER & SETTINGS) ───────────────────────── */
+        .popover {
+            position: fixed;
+            display: none;
+            flex-direction: column;
+            background: rgba(18, 18, 28, 0.96);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-pop);
+            z-index: 80;
+            animation: popIn 0.16s cubic-bezier(0.2, 0.9, 0.3, 1);
+        }
+        .popover.open { display: flex; }
+
+        @keyframes popIn {
+            from { opacity: 0; transform: translateY(8px) scale(0.98); }
+            to { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        .pop-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px 12px 18px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+
+        .pop-title {
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 0.9rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+            margin: 0;
+        }
+
+        .pop-subtitle {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+
+        /* Settings Popover */
+        .settings-popover {
+            top: calc(var(--header-h) + 8px);
+            right: 22px;
+            width: 356px;
+        }
+
+        .settings-body {
+            padding: 14px 18px 18px 18px;
+            display: flex;
+            flex-direction: column;
+            gap: 13px;
+        }
+
+        .diag-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+
+        .diag-cell {
+            padding: 9px 11px;
+            border-radius: 10px;
+            background: rgba(10, 10, 15, 0.65);
+            border: 1px solid var(--border-subtle);
+        }
+        .diag-label {
+            font-size: 0.66rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .diag-val {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-top: 3px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .field-group label {
+            display: block;
+            font-size: 0.73rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 5px;
+        }
+
+        .field-group select {
+            width: 100%;
+            height: 34px;
+            padding: 0 10px;
+            border-radius: 8px;
+            border: 1px solid var(--border-subtle);
+            background: #0D0D16;
+            color: var(--text-primary);
+            font-size: 0.78rem;
+            outline: none;
+        }
+        .field-group select:focus { border-color: rgba(99, 102, 241, 0.6); }
+
+        .settings-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .check-label {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-size: 0.76rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+        }
+
+        .btn-ghost-sm {
+            height: 28px;
+            padding: 0 10px;
+            border-radius: 7px;
+            border: 1px solid var(--border-subtle);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-primary);
+            font-size: 0.72rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-ghost-sm:hover { background: rgba(255, 255, 255, 0.11); }
+
+        .health-line {
+            font-size: 0.72rem;
+            color: var(--text-secondary);
+            padding-top: 8px;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        .err-text {
+            display: none;
+            font-size: 0.73rem;
+            color: #FDA4AF;
+            background: rgba(255, 94, 126, 0.12);
+            border: 1px solid rgba(255, 94, 126, 0.3);
+            border-radius: 8px;
+            padding: 7px 10px;
+        }
+        .err-text.visible { display: block; }
+
+        /* ── DOCKED PHYSICAL DAW MIXER (BOTTOM OF LIBRARY) ──────── */
+        .queue-mixer {
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            margin: 0 -24px;
+            border-top: 1px solid var(--border-subtle);
+            background: linear-gradient(180deg, rgba(11, 11, 18, 0.96) 0%, rgba(15, 15, 24, 0.98) 100%);
+        }
+        .queue-mixer.collapsed {
+            display: none;
+        }
+
+        .queue-mixer-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding: 8px 18px 6px 18px;
+        }
+        .queue-mixer-head-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+        .queue-mixer-head-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .queue-mixer-title {
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 0.74rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-primary);
+            margin: 0;
+        }
+        .queue-mixer-hint {
+            font-size: 0.65rem;
+            color: var(--text-muted);
+        }
+
+        .daw-fx-toggle {
+            height: 24px;
+            padding: 0 10px;
+            border-radius: var(--radius-pill);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.05);
+            color: var(--text-secondary);
+            font-size: 0.66rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            cursor: pointer;
+            transition: all 0.14s ease;
+            white-space: nowrap;
+        }
+        .daw-fx-toggle:hover {
+            border-color: rgba(255, 255, 255, 0.28);
+            color: var(--text-primary);
+        }
+        .daw-fx-toggle.on {
+            background: rgba(245, 158, 11, 0.22);
+            border-color: rgba(245, 158, 11, 0.65);
+            color: #FDE68A;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.25);
+        }
+
+        .daw-fx-select {
+            height: 24px;
+            padding: 0 8px;
+            border-radius: var(--radius-pill);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: #0D0D16;
+            color: var(--text-primary);
+            font-size: 0.68rem;
+            font-weight: 600;
+            outline: none;
+            cursor: pointer;
+        }
+        .daw-fx-select:focus {
+            border-color: rgba(99, 102, 241, 0.6);
+        }
+
+        .daw-fx-label {
+            font-size: 0.62rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+        }
+
+        .mixer-console {
+            display: grid;
+            grid-template-columns: repeat(11, minmax(56px, 1fr));
+            gap: 6px;
+            padding: 4px 16px 10px 16px;
+            overflow-x: auto;
+        }
+
+        .daw-channel {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 7px 3px 7px 3px;
+            border-radius: 9px;
+            background: rgba(255, 255, 255, 0.025);
+            border: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .daw-label {
+            font-size: 0.60rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--text-secondary);
+            margin-bottom: 5px;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        .daw-fader-bay {
+            position: relative;
+            width: 100%;
+            height: 112px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+
+        /* Recessed track slot */
+        .daw-fader-wrap {
+            position: relative;
+            width: 34px;
+            height: 106px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        /* Engraved tick marks */
+        .daw-ticks {
+            position: absolute;
+            inset: 6px 2px;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .daw-tick {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+        }
+        .daw-tick span {
+            width: 4px;
+            height: 1px;
+            background: rgba(255, 255, 255, 0.16);
+        }
+        .daw-tick.major span {
+            width: 7px;
+            background: rgba(255, 255, 255, 0.30);
+        }
+
+        .daw-slot {
+            position: absolute;
+            width: 6px;
+            height: 98px;
+            border-radius: 3px;
+            background: #060609;
+            box-shadow:
+                inset 0 2px 5px rgba(0, 0, 0, 0.9),
+                0 0 0 1px rgba(255, 255, 255, 0.06);
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        .daw-slot-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: linear-gradient(0deg, #6366F1 0%, #FF5E7E 100%);
+            opacity: 0.78;
+            height: 0%;
+        }
+
+        .daw-slot-fill.indigo {
+            background: linear-gradient(0deg, #4F46E5 0%, #818CF8 100%);
+        }
+
+        /* Vertical range input styled as physical metallic fader cap */
+        .daw-range {
+            -webkit-appearance: none;
+            appearance: none;
+            position: relative;
+            width: 102px;
+            height: 28px;
+            margin: 0;
+            background: transparent;
+            transform: rotate(-90deg);
+            cursor: ns-resize;
+            z-index: 3;
+            outline: none;
+        }
+
+        .daw-range::-webkit-slider-runnable-track {
+            height: 6px;
+            background: transparent;
+            border-radius: 3px;
+        }
+
+        .daw-range::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 17px;
+            height: 28px;
+            margin-top: -11px;
+            border-radius: 3px;
+            background:
+                linear-gradient(90deg,
+                    transparent 0%,
+                    transparent 45%,
+                    #F8FAFC 45%,
+                    #F8FAFC 55%,
+                    transparent 55%,
+                    transparent 100%
+                ),
+                linear-gradient(90deg,
+                    #181822 0%,
+                    #2F3142 18%,
+                    #4B4F66 42%,
+                    #222432 58%,
+                    #42465C 84%,
+                    #191A26 100%
+                );
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow:
+                0 3px 10px rgba(0, 0, 0, 0.72),
+                inset 0 1px 0 rgba(255, 255, 255, 0.22);
+            transition: border-color 0.12s ease, box-shadow 0.12s ease;
+        }
+
+        .daw-range:hover::-webkit-slider-thumb,
+        .daw-range:active::-webkit-slider-thumb {
+            border-color: rgba(255, 94, 126, 0.75);
+            box-shadow:
+                0 3px 12px rgba(0, 0, 0, 0.8),
+                0 0 8px rgba(99, 102, 241, 0.45),
+                inset 0 1px 0 rgba(255, 255, 255, 0.35);
+        }
+
+        .daw-range::-moz-range-thumb {
+            width: 17px;
+            height: 28px;
+            border-radius: 3px;
+            background: linear-gradient(90deg, #1E1F2C 0%, #44475E 48%, #1E1F2C 52%, #44475E 100%);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            box-shadow: 0 3px 10px rgba(0, 0, 0, 0.72);
+        }
+
+        /* Vertical LED meter beside Mic Gain fader */
+        .daw-led-meter {
+            width: 5px;
+            height: 98px;
+            border-radius: 999px;
+            background: #060609;
+            border: 1px solid rgba(255, 255, 255, 0.06);
+            overflow: hidden;
+            position: relative;
+            flex-shrink: 0;
+        }
+        .daw-led-fill {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            height: 0%;
+            background: linear-gradient(0deg, #22C55E 0%, #22C55E 65%, #F59E0B 82%, #EF4444 100%);
+            transition: height 0.06s linear;
+        }
+
+        .daw-val {
+            font-size: 0.67rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-top: 5px;
+            min-height: 14px;
+            white-space: nowrap;
+        }
+        .daw-val.tpain { color: #F472B6; }
+
+        .daw-mic-btn {
+            margin-top: 4px;
+            height: 19px;
+            padding: 0 8px;
+            border-radius: var(--radius-pill);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            background: rgba(255, 255, 255, 0.06);
+            color: var(--text-secondary);
+            font-size: 0.58rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .daw-mic-btn.on {
+            background: rgba(34, 197, 94, 0.22);
+            border-color: rgba(34, 197, 94, 0.6);
+            color: #BBF7D0;
+            box-shadow: 0 0 10px rgba(34, 197, 94, 0.25);
+        }
+        .daw-mic-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        /* ── SONG DETAILS / LYRICS EDITOR DRAWER ───────────────── */
+        .drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.55);
+            backdrop-filter: blur(4px);
+            z-index: 90;
+            display: none;
+        }
+        .drawer-backdrop.open { display: block; }
+
+        .drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: min(460px, 94vw);
+            background: #11111B;
+            border-left: 1px solid rgba(255, 255, 255, 0.10);
+            box-shadow: -24px 0 60px rgba(0, 0, 0, 0.6);
+            z-index: 95;
+            display: flex;
+            flex-direction: column;
+            transform: translateX(100%);
+            transition: transform 0.22s cubic-bezier(0.2, 0.85, 0.3, 1);
+        }
+        .drawer.open { transform: translateX(0); }
+
+        .drawer-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 18px 20px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .drawer-head h3 {
+            margin: 0;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: -0.02em;
+        }
+        .drawer-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 18px;
+        }
+        .drawer-section {
+            padding: 14px;
+            border-radius: var(--radius-md);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .drawer-section-title {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--text-muted);
+        }
+        .text-field {
+            width: 100%;
+            height: 36px;
+            padding: 0 11px;
+            border-radius: 8px;
+            border: 1px solid var(--border-subtle);
+            background: #0A0A12;
+            color: var(--text-primary);
+            font-size: 0.82rem;
+            outline: none;
+        }
+        .text-field:focus { border-color: rgba(99, 102, 241, 0.6); }
+
+        .btn-primary-sm {
+            height: 34px;
+            padding: 0 14px;
+            border-radius: 8px;
+            border: none;
+            background: var(--accent-grad);
+            color: #fff;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .btn-primary-sm:disabled { opacity: 0.5; cursor: not-allowed; }
+
+        .status-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            padding: 4px 0;
+        }
+        .lrc-preview {
+            max-height: 180px;
+            overflow-y: auto;
+            padding: 10px 12px;
+            border-radius: 8px;
+            background: #0A0A12;
+            border: 1px solid var(--border-subtle);
+            font-size: 0.76rem;
+            line-height: 1.55;
+            color: var(--text-secondary);
+        }
+
+        /* ── TOASTS ────────────────────────────────────────────── */
+        .toast-container {
+            position: fixed;
+            bottom: calc(var(--dock-h) + 16px);
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            z-index: 120;
+            pointer-events: none;
+        }
+        .toast {
+            padding: 9px 16px;
+            border-radius: var(--radius-pill);
+            background: rgba(24, 24, 38, 0.96);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: var(--text-primary);
+            font-size: 0.8rem;
+            font-weight: 500;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+            animation: popIn 0.16s ease;
+        }
+
+        @media (max-width: 1080px) {
+            :root { --queue-w: 344px; }
+            .top-header { grid-template-columns: auto 1fr auto; gap: 12px; padding: 0 14px; }
+            .conn-indicator span { display: none; }
+            .mini-sliders { width: 126px; }
+        }
+    </style>
+</head>
+<body>
+    <div class="app-shell">
+        <!-- ── TOP HEADER BAR ─────────────────────────────────── -->
+        <header class="top-header">
+            <div class="brand-group">
+                <div class="brand-logo" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                        <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                        <line x1="12" x2="12" y1="19" y2="22"/>
+                    </svg>
+                </div>
+                <span class="brand-title">Calvin's Karaoke</span>
+                <div id="connIndicator" class="conn-indicator" title="Connecting to player…">
+                    <i class="conn-dot"></i>
+                    <span id="connLabel">Player Connected</span>
+                </div>
+            </div>
+
+            <form id="addUrlForm" class="url-form" autocomplete="off">
+                <span class="url-form-icon" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+                    </svg>
+                </span>
+                <input id="youtubeUrlInput" class="url-input" type="text" placeholder="Paste YouTube URL to add song..." />
+                <button id="addUrlBtn" class="url-add-btn" type="submit">+ Add</button>
+            </form>
+
+            <div class="header-actions">
+                <button id="launchStageBtn" class="btn-stage" type="button">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                        <rect width="18" height="12" x="3" y="4" rx="2"/>
+                        <path d="M8 20h8"/>
+                        <path d="M12 16v4"/>
+                    </svg>
+                    <span id="launchStageLabel">Launch Stage View</span>
+                </button>
+                <button id="settingsToggleBtn" class="icon-btn" type="button" title="Audio &amp; Mic Settings" aria-label="Audio and microphone settings">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <!-- ── MAIN WORKSPACE ─────────────────────────────────── -->
+        <div class="workspace">
+            <!-- Center Library Pane -->
+            <main class="library-pane">
+                <div class="library-header">
+                    <div class="library-title-wrap">
+                        <h1 class="library-title">Library</h1>
+                        <span id="libraryCount" class="library-count tabular">0 songs</span>
+                    </div>
+                    <div class="search-wrap">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <circle cx="11" cy="11" r="8"/>
+                            <path d="m21 21-4.3-4.3"/>
+                        </svg>
+                        <input id="searchInput" class="search-input" type="text" placeholder="Search library..." />
+                        <button id="searchClearBtn" class="search-clear" type="button" aria-label="Clear search">×</button>
+                    </div>
+                </div>
+
+                <div id="warnBanner" class="warn-banner"></div>
+                <div id="tasksStrip" class="tasks-strip"></div>
+                <div id="songList" class="song-list"></div>
+
+                <!-- ── DOCKED PHYSICAL DAW MIXER (BOTTOM OF LIBRARY) ─ -->
+                <section id="mixerPopover" class="queue-mixer" aria-label="Vocal mixer">
+                    <div class="queue-mixer-head">
+                        <div class="queue-mixer-head-left">
+                            <h3 class="queue-mixer-title">Vocal Console</h3>
+                            <span class="queue-mixer-hint">Double-click fader to reset</span>
+                        </div>
+                        <div class="queue-mixer-head-right">
+                            <button id="micRadioBtn" class="daw-fx-toggle" type="button" title="Bandpass + subtle distortion for hype intros or rock tracks">Radio Off</button>
+                            <span class="daw-fx-label">Voice FX</span>
+                            <select id="micVoiceFxSelect" class="daw-fx-select" title="Novelty voice presets">
+                                <option value="none">Normal</option>
+                                <option value="chipmunk">Chipmunk</option>
+                                <option value="monster">Monster</option>
+                                <option value="robot">Robot</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mixer-console">
+                        <!-- Mic Gain -->
+                        <div class="daw-channel">
+                            <span class="daw-label">Mic</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micVolFill" class="daw-slot-fill"></div></div>
+                                    <input id="micVol" class="daw-range" type="range" min="0" max="400" value="150" data-default="150" />
+                                </div>
+                                <div class="daw-led-meter" title="Live microphone level">
+                                    <div id="micMeterFill" class="daw-led-fill"></div>
+                                </div>
+                            </div>
+                            <span id="micVolVal" class="daw-val tabular">150%</span>
+                            <button id="micToggleBtn" class="daw-mic-btn" type="button">Muted</button>
+                        </div>
+
+                        <!-- Noise Gate / Expander -->
+                        <div class="daw-channel" title="Mutes mic hiss and room noise when nobody is singing">
+                            <span class="daw-label">Gate</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micGateFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micGate" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micGateVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- High-Pass Filter (HPF) -->
+                        <div class="daw-channel" title="Cuts rumble, mic-handling thumps, and stage bleed (40–250 Hz)">
+                            <span class="daw-label">HPF</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micHpfFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micHpf" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micHpfVal" class="daw-val tabular">Off</span>
+                        </div>
+
+                        <!-- De-esser -->
+                        <div class="daw-channel" title="Tames harsh S and T transients">
+                            <span class="daw-label">De-Ess</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micDeesserFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micDeesser" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micDeesserVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Compressor / Limiter -->
+                        <div class="daw-channel" title="Evens out whispers vs. belting with brickwall safety ceiling">
+                            <span class="daw-label">Comp</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micCompFill" class="daw-slot-fill"></div></div>
+                                    <input id="micComp" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micCompVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Doubler / Chorus -->
+                        <div class="daw-channel" title="Thickens thin voices for choruses and pop tracks">
+                            <span class="daw-label">Double</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micDoublerFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micDoubler" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micDoublerVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Harmony Generator -->
+                        <div class="daw-channel" title="Real-time thirds &amp; fifths backup singer harmony">
+                            <span class="daw-label">Harm</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micHarmonyFill" class="daw-slot-fill"></div></div>
+                                    <input id="micHarmony" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micHarmonyVal" class="daw-val tabular">0%</span>
+                            <button id="micHarmonyBtn" class="daw-mic-btn" type="button" title="Toggle Backup Singer preset (55%)">Backup</button>
+                        </div>
+
+                        <!-- Reverb -->
+                        <div class="daw-channel">
+                            <span class="daw-label">Reverb</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micReverbFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micReverb" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micReverbVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Echo -->
+                        <div class="daw-channel">
+                            <span class="daw-label">Echo</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micEchoFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="micEcho" class="daw-range" type="range" min="0" max="100" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micEchoVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Autotune -->
+                        <div class="daw-channel">
+                            <span class="daw-label">Tune</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="micAutotuneFill" class="daw-slot-fill"></div></div>
+                                    <input id="micAutotune" class="daw-range" type="range" min="0" max="200" value="0" data-default="0" />
+                                </div>
+                            </div>
+                            <span id="micAutotuneVal" class="daw-val tabular">0%</span>
+                        </div>
+
+                        <!-- Tick Threshold -->
+                        <div class="daw-channel">
+                            <span class="daw-label">Thresh</span>
+                            <div class="daw-fader-bay">
+                                <div class="daw-fader-wrap">
+                                    <div class="daw-ticks">
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                        <div class="daw-tick"><span></span><span></span></div>
+                                        <div class="daw-tick major"><span></span><span></span></div>
+                                    </div>
+                                    <div class="daw-slot"><div id="confFill" class="daw-slot-fill indigo"></div></div>
+                                    <input id="confSlider" class="daw-range" type="range" min="0" max="100" value="50" data-default="50" />
+                                </div>
+                            </div>
+                            <span id="confVal" class="daw-val tabular">50%</span>
+                        </div>
+                    </div>
+                </section>
+            </main>
+
+            <!-- Right Unified Queue Sidebar -->
+            <aside class="queue-sidebar">
+                <div class="queue-header">
+                    <div class="queue-heading">
+                        <h2>Song Queue</h2>
+                        <span id="queueCountBadge" class="queue-badge tabular">0</span>
+                    </div>
+                    <button id="clearQueueBtn" class="queue-clear-btn" type="button" style="display:none;">Clear</button>
+                </div>
+                <div class="queue-scroll">
+                    <div id="nowPlayingSection" style="display:none;">
+                        <div class="queue-section-label">Now Playing</div>
+                        <div class="now-playing-card">
+                            <div id="npViz" class="viz" aria-hidden="true">
+                                <span class="viz-bar"></span>
+                                <span class="viz-bar"></span>
+                                <span class="viz-bar"></span>
+                            </div>
+                            <div class="np-text">
+                                <div id="npTitle" class="np-title">—</div>
+                                <div id="npArtist" class="np-artist">—</div>
+                            </div>
+                            <span id="npDur" class="np-dur tabular"></span>
+                        </div>
+                    </div>
+                    <div id="upNextLabel" class="queue-section-label" style="display:none;">Up Next</div>
+                    <div id="queueList" class="queue-list"></div>
+                    <div id="queueEmpty" class="empty-state" style="padding:28px 14px;">
+                        <strong>Your queue is empty</strong>
+                        <span>Click + Queue on any song in your library to line it up.</span>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <!-- ── BOTTOM PERSISTENT PLAYBACK DOCK ────────────────── -->
+        <footer class="dock">
+            <div class="dock-left">
+                <div id="dockArt" class="dock-art">♪</div>
+                <div class="dock-track">
+                    <div id="dockTitle" class="dock-title">Nothing playing</div>
+                    <div id="dockArtist" class="dock-artist">Pick a track to start singing</div>
+                </div>
+            </div>
+
+            <div class="dock-center">
+                <div class="transport-btns">
+                    <button id="stopBtn" class="t-btn" type="button" title="Stop" aria-label="Stop" disabled>
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <rect x="6" y="6" width="12" height="12" rx="2"/>
+                        </svg>
+                    </button>
+                    <button id="playPauseBtn" class="t-btn-play" type="button" title="Play / Pause" aria-label="Play or Pause" disabled>
+                        <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/>
+                        </svg>
+                        <svg id="pauseIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none;">
+                            <rect x="6" y="5" width="4" height="14" rx="1"/>
+                            <rect x="14" y="5" width="4" height="14" rx="1"/>
+                        </svg>
+                    </button>
+                    <button id="nextBtn" class="t-btn" type="button" title="Next Song" aria-label="Next Song" disabled>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M5 5.14v13.72a1 1 0 0 0 1.55.83l10-6.86a1 1 0 0 0 0-1.66l-10-6.86A1 1 0 0 0 5 5.14Z"/>
+                            <rect x="17" y="5" width="2.5" height="14" rx="1"/>
+                        </svg>
+                    </button>
+                </div>
+                <div class="scrubber-row">
+                    <span id="timeCurrent" class="time-stamp tabular">00:00</span>
+                    <input id="seekBar" class="scrub-range" type="range" min="0" max="100" step="0.1" value="0" disabled />
+                    <span id="timeDuration" class="time-stamp right tabular">00:00</span>
+                </div>
+            </div>
+
+            <div class="dock-right">
+                <div class="mini-sliders">
+                    <div class="pill-slider-row" title="Instrumental volume">
+                        <span>INST</span>
+                        <input id="instVol" class="pill-range" type="range" min="0" max="100" value="100" />
+                        <span id="instVolVal" class="pill-slider-val tabular">100%</span>
+                    </div>
+                    <div class="pill-slider-row" title="Guide vocals volume">
+                        <span>VOC</span>
+                        <input id="vocVol" class="pill-range coral" type="range" min="0" max="100" value="100" />
+                        <span id="vocVolVal" class="pill-slider-val tabular">100%</span>
+                    </div>
+                </div>
+                <button id="mixerToggleBtn" class="btn-mixer active" type="button">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                        <line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/>
+                        <line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/>
+                        <line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>
+                        <line x1="1" y1="14" x2="7" y2="14"/>
+                        <line x1="9" y1="8" x2="15" y2="8"/>
+                        <line x1="17" y1="16" x2="23" y2="16"/>
+                    </svg>
+                    <span>Mixer</span>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- ── SETTINGS & DIAGNOSTICS POPOVER ─────────────────────── -->
+    <div id="settingsPopover" class="popover settings-popover" role="dialog" aria-label="Audio and microphone settings">
+        <div class="pop-header">
+            <div>
+                <h3 class="pop-title">Audio &amp; Diagnostics</h3>
+                <div class="pop-subtitle">Devices, latency &amp; sync health</div>
+            </div>
+            <button id="closeSettingsBtn" class="icon-btn" style="width:28px;height:28px;" type="button" aria-label="Close settings">×</button>
+        </div>
+        <div class="settings-body">
+            <div class="diag-grid">
+                <div class="diag-cell">
+                    <div class="diag-label">Audio Engine</div>
+                    <div id="diagBackend" class="diag-val">Browser</div>
+                </div>
+                <div class="diag-cell">
+                    <div class="diag-label">Latency</div>
+                    <div id="diagLatency" class="diag-val tabular">—</div>
+                </div>
+                <div class="diag-cell">
+                    <div class="diag-label">Sync Status</div>
+                    <div id="diagSync" class="diag-val tabular">—</div>
+                </div>
+                <div class="diag-cell">
+                    <div class="diag-label">Stage Viewer</div>
+                    <div id="diagViewer" class="diag-val">Closed</div>
+                </div>
+            </div>
+
+            <div class="field-group">
+                <label for="micInputSelect">Microphone Input</label>
+                <select id="micInputSelect"><option value="default">System Default</option></select>
+            </div>
+            <div class="field-group">
+                <label for="micOutputSelect">Speaker / Headphone Output</label>
+                <select id="micOutputSelect"><option value="default">System Default</option></select>
+            </div>
+            <div class="settings-row">
+                <label id="exclusiveRow" class="check-label">
+                    <input id="exclusiveCheckbox" type="checkbox" />
+                    <span>WASAPI Exclusive low-latency mode</span>
+                </label>
+                <button id="refreshDevicesBtn" class="btn-ghost-sm" type="button">Refresh</button>
+            </div>
+            <div id="audioHealthText" class="health-line tabular">Input: — · 0 xruns · 0 underflows</div>
+            <div id="audioErrorText" class="err-text"></div>
+        </div>
+    </div>
+
+    <!-- ── SONG DETAILS / LYRICS DRAWER ───────────────────────── -->
+    <div id="drawerBackdrop" class="drawer-backdrop"></div>
+    <aside id="songDrawer" class="drawer" aria-label="Song details and lyrics editor">
+        <div class="drawer-head">
+            <h3 id="drawerTitle">Song Details</h3>
+            <button id="closeDrawerBtn" class="icon-btn" style="width:30px;height:30px;" type="button" aria-label="Close drawer">×</button>
+        </div>
+        <div class="drawer-body">
+            <div class="drawer-section">
+                <div class="drawer-section-title">Rename Track</div>
+                <div style="display:flex;gap:8px;">
+                    <input id="drawerRenameInput" class="text-field" type="text" />
+                    <button id="drawerRenameBtn" class="btn-primary-sm" type="button">Save</button>
+                </div>
+            </div>
+
+            <div class="drawer-section">
+                <div class="drawer-section-title">Synced Lyrics &amp; Offset</div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                    <button id="drawerSearchLyricsBtn" class="btn-ghost-sm" type="button">Search Alternatives</button>
+                    <button id="drawerAiResyncBtn" class="btn-ghost-sm" type="button">Re-sync with AI</button>
+                    <span id="drawerAltStatus" style="font-size:0.72rem;color:var(--text-secondary);"></span>
+                </div>
+                <select id="drawerAltSelect" class="text-field" style="display:none;"></select>
+                <div class="field-group">
+                    <label style="display:flex;justify-content:space-between;">
+                        <span>Timing Offset</span>
+                        <span id="drawerOffsetVal" class="tabular">0.00s</span>
+                    </label>
+                    <input id="drawerOffsetSlider" class="pill-range" type="range" min="-30" max="30" step="0.25" value="0" />
+                </div>
+                <div id="drawerLyricsPreview" class="lrc-preview">No lyrics loaded yet.</div>
+                <button id="drawerSaveLyricsBtn" class="btn-primary-sm" type="button">Save as Current Lyrics</button>
+            </div>
+
+            <div class="drawer-section">
+                <div class="drawer-section-title">Track Files</div>
+                <div id="drawerFilesStatus"></div>
+            </div>
+        </div>
+    </aside>
+
+    <div id="toastContainer" class="toast-container"></div>
+
+    <audio id="instrumentalAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
+    <audio id="vocalsAudio" preload="auto" crossorigin="anonymous" style="display:none;"></audio>
+
+    <script>
+        __CONTROL_SYNC_JS__
+
+        // ── Helpers ────────────────────────────────────────────────
+        const NOISE_RE = /\s*[\(\[]\s*(?:official\s+(?:music\s+)?video|official\s+audio|official\s+lyric\s+video|official\s+visualizer|music\s+video|lyric\s+video|lyrics?|audio|visualizer|visual|mv|hd|hq|4k|4k\s+remaster|remastered|remaster|live\s+performance|explicit|clean|version|video\s+official)\s*[\)\]]\s*/gi;
+
+        function cleanMeta(raw) {
+            const cleaned = String(raw || '').replace(NOISE_RE, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s\-–—]+|[\s\-–—]+$/g, '') || String(raw || '');
+            for (const sep of [' - ', ' – ', ' — ']) {
+                const idx = cleaned.indexOf(sep);
+                if (idx > 0) {
+                    const artist = cleaned.slice(0, idx).trim();
+                    const title = cleaned.slice(idx + sep.length).trim();
+                    if (artist && title) return { title, artist };
+                }
+            }
+            return { title: cleaned, artist: '' };
+        }
+
+        function artGradient(seed) {
+            let h = 0;
+            const s = String(seed || 'song');
+            for (let i = 0; i < s.length; i++) h = ((h << 5) - h + s.charCodeAt(i)) | 0;
+            const hue1 = Math.abs(h) % 360;
+            const hue2 = (hue1 + 48) % 360;
+            return `linear-gradient(135deg, hsl(${hue1}, 62%, 38%) 0%, hsl(${hue2}, 68%, 26%) 100%)`;
+        }
+
+        function monogram(title) {
+            const words = String(title || '?').trim().split(/\s+/).filter(Boolean);
+            if (!words.length) return '♪';
+            if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+            return (words[0][0] + words[1][0]).toUpperCase();
+        }
+
+        function formatDuration(seconds) {
+            const n = Number(seconds);
+            if (!Number.isFinite(n) || n <= 0) return '';
+            const total = Math.floor(n);
+            const m = Math.floor(total / 60);
+            const s = total % 60;
+            return `${m}:${String(s).padStart(2, '0')}`;
+        }
+
+        function getSongDuration(songId) {
+            const match = allSongs.find((s) => s.id === songId);
+            if (match && Number.isFinite(Number(match.duration)) && Number(match.duration) > 0) {
+                return Number(match.duration);
+            }
+            if (lastState && lastState.songId === songId && Number(lastState.duration) > 0) {
+                return Number(lastState.duration);
+            }
+            return null;
+        }
+
+        function showToast(msg) {
+            const container = document.getElementById('toastContainer');
+            const el = document.createElement('div');
+            el.className = 'toast';
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.2s ease';
+                setTimeout(() => el.remove(), 220);
+            }, 2600);
+        }
+
+        function updateRangeTrack(el, value, min, max, color = '#6366F1') {
+            const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+            el.style.background = `linear-gradient(90deg, ${color} 0%, #FF5E7E ${pct}%, rgba(255,255,255,0.12) ${pct}%, rgba(255,255,255,0.12) 100%)`;
+        }
+
+        function updateDawFill(fillEl, value, min, max) {
+            if (!fillEl) return;
+            const pct = max > min ? Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100)) : 0;
+            fillEl.style.height = `${pct}%`;
+        }
+
+        // ── DOM Refs ───────────────────────────────────────────────
+        const connIndicator = document.getElementById('connIndicator');
+        const connLabel = document.getElementById('connLabel');
+        const addUrlForm = document.getElementById('addUrlForm');
+        const youtubeUrlInput = document.getElementById('youtubeUrlInput');
+        const addUrlBtn = document.getElementById('addUrlBtn');
+        const launchStageBtn = document.getElementById('launchStageBtn');
+        const launchStageLabel = document.getElementById('launchStageLabel');
+        const settingsToggleBtn = document.getElementById('settingsToggleBtn');
+        const settingsPopover = document.getElementById('settingsPopover');
+        const closeSettingsBtn = document.getElementById('closeSettingsBtn');
+        const mixerToggleBtn = document.getElementById('mixerToggleBtn');
+        const mixerPopover = document.getElementById('mixerPopover');
+
+        const libraryCount = document.getElementById('libraryCount');
+        const searchInput = document.getElementById('searchInput');
+        const searchClearBtn = document.getElementById('searchClearBtn');
+        const warnBanner = document.getElementById('warnBanner');
+        const tasksStrip = document.getElementById('tasksStrip');
+        const songListEl = document.getElementById('songList');
+
+        const queueCountBadge = document.getElementById('queueCountBadge');
+        const clearQueueBtn = document.getElementById('clearQueueBtn');
+        const nowPlayingSection = document.getElementById('nowPlayingSection');
+        const npViz = document.getElementById('npViz');
+        const npTitle = document.getElementById('npTitle');
+        const npArtist = document.getElementById('npArtist');
+        const npDur = document.getElementById('npDur');
+        const upNextLabel = document.getElementById('upNextLabel');
+        const queueListEl = document.getElementById('queueList');
+        const queueEmptyEl = document.getElementById('queueEmpty');
+
+        const dockArt = document.getElementById('dockArt');
+        const dockTitle = document.getElementById('dockTitle');
+        const dockArtist = document.getElementById('dockArtist');
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playIcon = document.getElementById('playIcon');
+        const pauseIcon = document.getElementById('pauseIcon');
+        const stopBtn = document.getElementById('stopBtn');
+        const nextBtn = document.getElementById('nextBtn');
+        const seekBar = document.getElementById('seekBar');
+        const timeCurrent = document.getElementById('timeCurrent');
+        const timeDuration = document.getElementById('timeDuration');
+
+        const instVol = document.getElementById('instVol');
+        const instVolVal = document.getElementById('instVolVal');
+        const vocVol = document.getElementById('vocVol');
+        const vocVolVal = document.getElementById('vocVolVal');
+
+        const micToggleBtn = document.getElementById('micToggleBtn');
+        const micVol = document.getElementById('micVol');
+        const micVolVal = document.getElementById('micVolVal');
+        const micVolFill = document.getElementById('micVolFill');
+        const micMeterFill = document.getElementById('micMeterFill');
+        const confSlider = document.getElementById('confSlider');
+        const confVal = document.getElementById('confVal');
+        const confFill = document.getElementById('confFill');
+        const micReverb = document.getElementById('micReverb');
+        const micReverbVal = document.getElementById('micReverbVal');
+        const micReverbFill = document.getElementById('micReverbFill');
+        const micEcho = document.getElementById('micEcho');
+        const micEchoVal = document.getElementById('micEchoVal');
+        const micEchoFill = document.getElementById('micEchoFill');
+        const micAutotune = document.getElementById('micAutotune');
+        const micAutotuneVal = document.getElementById('micAutotuneVal');
+        const micAutotuneFill = document.getElementById('micAutotuneFill');
+        const micGate = document.getElementById('micGate');
+        const micGateVal = document.getElementById('micGateVal');
+        const micGateFill = document.getElementById('micGateFill');
+        const micHpf = document.getElementById('micHpf');
+        const micHpfVal = document.getElementById('micHpfVal');
+        const micHpfFill = document.getElementById('micHpfFill');
+        const micDeesser = document.getElementById('micDeesser');
+        const micDeesserVal = document.getElementById('micDeesserVal');
+        const micDeesserFill = document.getElementById('micDeesserFill');
+        const micComp = document.getElementById('micComp');
+        const micCompVal = document.getElementById('micCompVal');
+        const micCompFill = document.getElementById('micCompFill');
+        const micDoubler = document.getElementById('micDoubler');
+        const micDoublerVal = document.getElementById('micDoublerVal');
+        const micDoublerFill = document.getElementById('micDoublerFill');
+        const micHarmony = document.getElementById('micHarmony');
+        const micHarmonyVal = document.getElementById('micHarmonyVal');
+        const micHarmonyFill = document.getElementById('micHarmonyFill');
+        const micHarmonyBtn = document.getElementById('micHarmonyBtn');
+        const micRadioBtn = document.getElementById('micRadioBtn');
+        const micVoiceFxSelect = document.getElementById('micVoiceFxSelect');
+
+        const diagBackend = document.getElementById('diagBackend');
+        const diagLatency = document.getElementById('diagLatency');
+        const diagSync = document.getElementById('diagSync');
+        const diagViewer = document.getElementById('diagViewer');
+        const micInputSelect = document.getElementById('micInputSelect');
+        const micOutputSelect = document.getElementById('micOutputSelect');
+        const exclusiveRow = document.getElementById('exclusiveRow');
+        const exclusiveCheckbox = document.getElementById('exclusiveCheckbox');
+        const refreshDevicesBtn = document.getElementById('refreshDevicesBtn');
+        const audioHealthText = document.getElementById('audioHealthText');
+        const audioErrorText = document.getElementById('audioErrorText');
+
+        const instrumentalAudio = document.getElementById('instrumentalAudio');
+        const vocalsAudio = document.getElementById('vocalsAudio');
+
+        // Drawer refs
+        const drawerBackdrop = document.getElementById('drawerBackdrop');
+        const songDrawer = document.getElementById('songDrawer');
+        const closeDrawerBtn = document.getElementById('closeDrawerBtn');
+        const drawerTitle = document.getElementById('drawerTitle');
+        const drawerRenameInput = document.getElementById('drawerRenameInput');
+        const drawerRenameBtn = document.getElementById('drawerRenameBtn');
+        const drawerSearchLyricsBtn = document.getElementById('drawerSearchLyricsBtn');
+        const drawerAiResyncBtn = document.getElementById('drawerAiResyncBtn');
+        const drawerAltStatus = document.getElementById('drawerAltStatus');
+        const drawerAltSelect = document.getElementById('drawerAltSelect');
+        const drawerOffsetSlider = document.getElementById('drawerOffsetSlider');
+        const drawerOffsetVal = document.getElementById('drawerOffsetVal');
+        const drawerLyricsPreview = document.getElementById('drawerLyricsPreview');
+        const drawerSaveLyricsBtn = document.getElementById('drawerSaveLyricsBtn');
+        const drawerFilesStatus = document.getElementById('drawerFilesStatus');
+
+        // ── State ──────────────────────────────────────────────────
+        let allSongs = [];
+        let lastState = null;
+        let searchQuery = '';
+        let dragFromIdx = null;
+        let activeDrawerSong = null;
+        let drawerRawLrc = '';
+        let drawerAltResults = [];
+        let tasksPollTimer = null;
+        let hadRunningTasks = false;
+
+        let audioCtx = null;
+        let instGain = null;
+        let vocGain = null;
+
+        let draggingInst = false;
+        let draggingVoc = false;
+        let draggingMic = false;
+        let draggingReverb = false;
+        let draggingEcho = false;
+        let draggingAutotune = false;
+        let draggingConf = false;
+        let draggingGate = false;
+        let draggingHpf = false;
+        let draggingDeesser = false;
+        let draggingComp = false;
+        let draggingDoubler = false;
+        let draggingHarmony = false;
+        let micEnabledLocal = false;
+        let micRadioLocal = false;
+        let lastSendTimes = {};
+
+        function formatHpfLabel(pct) {
+            if (pct <= 0) return 'Off';
+            return `${Math.round(40 + 2.1 * pct)} Hz`;
+        }
+
+        function throttledSend(key, fn, delay = 35) {
+            const now = Date.now();
+            if (now - (lastSendTimes[key] || 0) >= delay) {
+                lastSendTimes[key] = now;
+                fn();
+            }
+        }
+
+        function ensureWebAudio() {
+            if (audioCtx) {
+                if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+                return;
+            }
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                audioCtx = new AudioCtx();
+                const instSrc = audioCtx.createMediaElementSource(instrumentalAudio);
+                instGain = audioCtx.createGain();
+                instSrc.connect(instGain);
+                instGain.connect(audioCtx.destination);
+                const vocSrc = audioCtx.createMediaElementSource(vocalsAudio);
+                vocGain = audioCtx.createGain();
+                vocSrc.connect(vocGain);
+                vocGain.connect(audioCtx.destination);
+            } catch (e) {
+                audioCtx = null;
+            }
+        }
+
+        function applyGainVolumes(inst, voc) {
+            if (audioCtx && instGain && vocGain) {
+                instGain.gain.value = inst;
+                vocGain.gain.value = voc;
+            } else {
+                instrumentalAudio.volume = inst;
+                vocalsAudio.volume = voc;
+            }
+        }
+
+        // ── Controller Init ────────────────────────────────────────
+        const controller = window.createKaraokeControlController({
+            instrumentalAudio,
+            vocalsAudio,
+            setAudioVolumes: applyGainVolumes,
+            onMicTelemetry: (data) => {
+                const rms = Math.max(0, Number((data && data.rms) || 0));
+                const pct = Math.min(100, Math.round(rms * 500));
+                micMeterFill.style.height = `${pct}%`;
+                const peak = Math.max(0, Number((data && data.peak) ?? rms));
+                const dbStr = peak > 1e-5 ? `${(20 * Math.log10(peak)).toFixed(0)} dB` : '-∞ dB';
+                const h = (data && data.health) || {};
+                const xruns = Number(h.inXruns || 0) + Number(h.outXruns || 0);
+                const ufs = Number(h.bridgeUnderflows || 0);
+                if (xruns > 0 || ufs > 0) {
+                    audioHealthText.style.color = '#FDE68A';
+                    audioHealthText.textContent = `Input: ${dbStr} · ${xruns} xruns · ${ufs} underflows`;
+                } else {
+                    audioHealthText.style.color = 'var(--text-secondary)';
+                    audioHealthText.textContent = `Input: ${dbStr} · 0 xruns · 0 underflows`;
+                }
+            },
+            onWarning: (msg) => {
+                if (msg) {
+                    warnBanner.textContent = msg;
+                    warnBanner.classList.add('visible');
+                } else {
+                    warnBanner.textContent = '';
+                    warnBanner.classList.remove('visible');
+                }
+            },
+            onTimeUpdate: (cur, dur) => {
+                const safeDur = Math.max(0, Number(dur || 0));
+                if (safeDur > 0) seekBar.max = String(safeDur);
+                const displayCur = Math.min(Number(cur || 0), safeDur > 0 ? safeDur : Math.max(100, Number(cur || 0)));
+                if (!controller.isSeeking()) seekBar.value = String(displayCur);
+                updateRangeTrack(seekBar, Number(seekBar.value), 0, Number(seekBar.max) || 100, '#6366F1');
+                timeCurrent.textContent = controller.formatTime(cur);
+                timeDuration.textContent = controller.formatTime(safeDur);
+            },
+            onStateChange: (state) => {
+                lastState = state;
+                renderState(state);
+            },
+        });
+
+        function renderState(state) {
+            const hasSong = !!state.song;
+            const queue = Array.isArray(state.queue) ? state.queue : [];
+            const status = String(state.status || 'idle');
+            const isPlaying = status === 'playing';
+            const connected = !!state.viewerConnected;
+
+            // Header indicator (clean single green dot + tooltip with diagnostics)
+            const isNative = state.audioMode === 'native';
+            const backendLabel = String(state.audioBackend || (isNative ? 'Native' : 'Browser'));
+            const latStr = state.audioLatencyMs !== null && state.audioLatencyMs !== undefined
+                ? `${Number(state.audioLatencyMs).toFixed(1)} ms`
+                : '—';
+            const inSync = connected && Number(state.viewerAckVersion || 0) >= Number(state.version || 0) - 1;
+            const syncLabel = connected ? (inSync ? `OK (v${state.viewerAckVersion})` : `Syncing v${state.viewerAckVersion}/${state.version}`) : `v${state.version || 0}`;
+
+            connIndicator.classList.toggle('offline', !isNative && !connected);
+            connLabel.textContent = connected ? 'Player Connected' : (isNative ? 'Player Ready' : 'Stage Offline');
+            connIndicator.title = `Audio: ${backendLabel} (${latStr}) · Sync: ${syncLabel}`;
+
+            launchStageBtn.classList.toggle('connected', connected);
+            launchStageLabel.textContent = connected ? 'Focus Stage View' : 'Launch Stage View';
+
+            // Diagnostics popover fields
+            diagBackend.textContent = backendLabel;
+            diagLatency.textContent = latStr;
+            diagSync.textContent = syncLabel;
+            diagViewer.textContent = connected ? 'Connected' : 'Closed';
+
+            if (state.audioError) {
+                audioErrorText.textContent = String(state.audioError);
+                audioErrorText.classList.add('visible');
+            } else {
+                audioErrorText.textContent = '';
+                audioErrorText.classList.remove('visible');
+            }
+
+            // Dock Left
+            if (hasSong) {
+                const rawTitle = state.song.title || state.songId || 'Unknown';
+                const meta = cleanMeta(rawTitle);
+                dockTitle.textContent = meta.title;
+                dockArtist.textContent = meta.artist || (state.audioBlocked ? 'Click Play to resume' : 'Now Playing');
+                dockArt.textContent = monogram(meta.title);
+                dockArt.style.background = artGradient(rawTitle);
+                dockArt.style.borderColor = 'transparent';
+            } else {
+                dockTitle.textContent = queue.length ? 'Ready to sing' : 'Nothing playing';
+                dockArtist.textContent = queue.length ? 'Press Play to start the queue' : 'Pick a track to start singing';
+                dockArt.textContent = '♪';
+                dockArt.style.background = 'linear-gradient(135deg, #222233 0%, #171724 100%)';
+                dockArt.style.borderColor = 'var(--border-subtle)';
+            }
+
+            // Transport
+            playPauseBtn.disabled = !hasSong && queue.length === 0;
+            playIcon.style.display = isPlaying ? 'none' : 'block';
+            pauseIcon.style.display = isPlaying ? 'block' : 'none';
+            stopBtn.disabled = !hasSong;
+            nextBtn.disabled = queue.length === 0;
+            seekBar.disabled = !hasSong;
+
+            // Sliders (dock)
+            if (!draggingInst) {
+                const v = Math.round(Number(state.instrumentalVolume ?? 1) * 100);
+                instVol.value = String(v);
+                instVolVal.textContent = `${v}%`;
+                updateRangeTrack(instVol, v, 0, 100, '#6366F1');
+            }
+            if (!draggingVoc) {
+                const v = Math.round(Number(state.vocalsVolume ?? 1) * 100);
+                vocVol.value = String(v);
+                vocVolVal.textContent = `${v}%`;
+                updateRangeTrack(vocVol, v, 0, 100, '#9B5DE5');
+            }
+
+            // DAW Faders
+            micEnabledLocal = !!state.micEnabled;
+            micToggleBtn.textContent = micEnabledLocal ? 'Live' : 'Muted';
+            micToggleBtn.classList.toggle('on', micEnabledLocal);
+            micToggleBtn.disabled = isNative && !state.audioHasInput;
+
+            if (!draggingMic) {
+                const v = Math.round(Number(state.micVolume ?? 1.5) * 100);
+                micVol.value = String(v);
+                micVolVal.textContent = `${v}%`;
+                updateDawFill(micVolFill, v, 0, 400);
+            }
+            if (!draggingConf) {
+                const v = Math.round(Number(state.confidenceThreshold ?? 0.5) * 100);
+                confSlider.value = String(v);
+                confVal.textContent = `${v}%`;
+                updateDawFill(confFill, v, 0, 100);
+            }
+            if (!draggingReverb) {
+                const v = Math.round(Number(state.micReverb ?? 0) * 100);
+                micReverb.value = String(v);
+                micReverbVal.textContent = `${v}%`;
+                updateDawFill(micReverbFill, v, 0, 100);
+            }
+            if (!draggingEcho) {
+                const v = Math.round(Number(state.micEcho ?? 0) * 100);
+                micEcho.value = String(v);
+                micEchoVal.textContent = `${v}%`;
+                updateDawFill(micEchoFill, v, 0, 100);
+            }
+            if (!draggingAutotune) {
+                const v = Math.round(Number(state.micAutotune ?? 0) * 100);
+                micAutotune.value = String(v);
+                micAutotuneVal.textContent = v > 100 ? `${v}% · T-Pain` : `${v}%`;
+                micAutotuneVal.classList.toggle('tpain', v > 100);
+                updateDawFill(micAutotuneFill, v, 0, 200);
+            }
+            if (!draggingGate) {
+                const v = Math.round(Number(state.micGate ?? 0) * 100);
+                micGate.value = String(v);
+                micGateVal.textContent = `${v}%`;
+                updateDawFill(micGateFill, v, 0, 100);
+            }
+            if (!draggingHpf) {
+                const v = Math.round(Number(state.micHpf ?? 0) * 100);
+                micHpf.value = String(v);
+                micHpfVal.textContent = formatHpfLabel(v);
+                updateDawFill(micHpfFill, v, 0, 100);
+            }
+            if (!draggingDeesser) {
+                const v = Math.round(Number(state.micDeesser ?? 0) * 100);
+                micDeesser.value = String(v);
+                micDeesserVal.textContent = `${v}%`;
+                updateDawFill(micDeesserFill, v, 0, 100);
+            }
+            if (!draggingComp) {
+                const v = Math.round(Number(state.micCompressor ?? 0) * 100);
+                micComp.value = String(v);
+                micCompVal.textContent = `${v}%`;
+                updateDawFill(micCompFill, v, 0, 100);
+            }
+            if (!draggingDoubler) {
+                const v = Math.round(Number(state.micDoubler ?? 0) * 100);
+                micDoubler.value = String(v);
+                micDoublerVal.textContent = `${v}%`;
+                updateDawFill(micDoublerFill, v, 0, 100);
+            }
+            if (!draggingHarmony) {
+                const v = Math.round(Number(state.micHarmony ?? 0) * 100);
+                micHarmony.value = String(v);
+                micHarmonyVal.textContent = `${v}%`;
+                updateDawFill(micHarmonyFill, v, 0, 100);
+                micHarmonyBtn.classList.toggle('on', v > 0);
+                micHarmonyBtn.textContent = v > 0 ? 'On' : 'Backup';
+            }
+            micRadioLocal = !!state.micRadio;
+            micRadioBtn.classList.toggle('on', micRadioLocal);
+            micRadioBtn.textContent = micRadioLocal ? 'Radio On' : 'Radio Off';
+            const vfx = String(state.micVoiceFx || 'none');
+            if (micVoiceFxSelect.value !== vfx) {
+                micVoiceFxSelect.value = vfx;
+            }
+
+            // Device selectors
+            exclusiveCheckbox.checked = !!state.micExclusive;
+            if (state.micInputDevice !== undefined) {
+                const want = state.micInputDevice === null ? 'default' : String(state.micInputDevice);
+                if (Array.from(micInputSelect.options).some(o => o.value === want)) micInputSelect.value = want;
+            }
+            if (state.micOutputDevice !== undefined) {
+                const want = state.micOutputDevice === null ? 'default' : String(state.micOutputDevice);
+                if (Array.from(micOutputSelect.options).some(o => o.value === want)) micOutputSelect.value = want;
+            }
+
+            renderQueue(state);
+            renderLibrary();
+        }
+
+        // ── Library Rendering ──────────────────────────────────────
+        async function fetchSongs() {
+            try {
+                const resp = await fetch('/api/songs', { cache: 'no-store' });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                allSongs = Array.isArray(data.songs) ? data.songs : [];
+                renderLibrary();
+            } catch (e) {}
+        }
+
+        function filteredSongs() {
+            const q = searchQuery.trim().toLowerCase();
+            if (!q) return allSongs;
+            const tokens = q.split(/\s+/).filter(Boolean);
+            return allSongs.filter((song) => {
+                const hay = `${song.id} ${song.title} ${song.artist}`.toLowerCase();
+                return tokens.every(t => hay.includes(t));
+            });
+        }
+
+        function renderLibrary() {
+            const list = filteredSongs();
+            libraryCount.textContent = `${list.length} ${list.length === 1 ? 'song' : 'songs'}`;
+            const currentId = lastState ? lastState.songId : null;
+            const queueSet = new Set(lastState && Array.isArray(lastState.queue) ? lastState.queue : []);
+
+            if (!list.length) {
+                songListEl.innerHTML = allSongs.length
+                    ? `<div class="empty-state"><strong>No matching songs</strong><span>Try a shorter search term.</span></div>`
+                    : `<div class="empty-state"><strong>Your library is empty</strong><span>Paste a YouTube link in the top bar to add your first track.</span></div>`;
+                return;
+            }
+
+            songListEl.innerHTML = '';
+            for (const song of list) {
+                const row = document.createElement('div');
+                row.className = 'song-row' + (song.id === currentId ? ' is-current' : '');
+
+                const art = document.createElement('div');
+                art.className = 'song-art';
+                art.style.background = artGradient(song.id);
+                art.textContent = monogram(song.title);
+                art.title = 'Play now';
+                const artPlay = document.createElement('div');
+                artPlay.className = 'song-art-play';
+                artPlay.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>`;
+                art.appendChild(artPlay);
+                art.addEventListener('click', () => playSongNow(song.id));
+
+                const meta = document.createElement('div');
+                meta.className = 'song-meta';
+                const titleEl = document.createElement('div');
+                titleEl.className = 'song-name';
+                titleEl.textContent = song.title;
+                const artistEl = document.createElement('div');
+                artistEl.className = 'song-artist';
+                artistEl.textContent = song.artist || (song.hasStems ? 'Ready to sing' : 'Processing needed');
+                meta.appendChild(titleEl);
+                meta.appendChild(artistEl);
+
+                const durEl = document.createElement('span');
+                durEl.className = 'song-dur tabular';
+                durEl.textContent = formatDuration(song.duration);
+
+                const actions = document.createElement('div');
+                actions.className = 'song-actions';
+
+                const playBtn = document.createElement('button');
+                playBtn.className = 'btn-row-play';
+                playBtn.type = 'button';
+                playBtn.title = 'Play now';
+                playBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z"/></svg>`;
+                playBtn.addEventListener('click', () => playSongNow(song.id));
+
+                const inQ = queueSet.has(song.id);
+                const queueBtn = document.createElement('button');
+                queueBtn.className = 'btn-row-queue' + (inQ ? ' in-queue' : '');
+                queueBtn.type = 'button';
+                queueBtn.textContent = inQ ? 'In Queue' : '+ Queue';
+                queueBtn.addEventListener('click', async () => {
+                    if (inQ) {
+                        showToast('Already in your queue');
+                        return;
+                    }
+                    const res = await controller.sendCommand('enqueue', { songTitle: song.id });
+                    if (res && res.message) showToast(res.message);
+                });
+
+                const moreBtn = document.createElement('button');
+                moreBtn.className = 'btn-row-more';
+                moreBtn.type = 'button';
+                moreBtn.title = 'Lyrics & track details';
+                moreBtn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>`;
+                moreBtn.addEventListener('click', () => openDrawer(song.id));
+
+                actions.appendChild(playBtn);
+                actions.appendChild(queueBtn);
+                actions.appendChild(moreBtn);
+
+                row.appendChild(art);
+                row.appendChild(meta);
+                row.appendChild(durEl);
+                row.appendChild(actions);
+                songListEl.appendChild(row);
+            }
+        }
+
+        async function playSongNow(songId) {
+            ensureWebAudio();
+            if (!lastState || !lastState.viewerConnected) {
+                controller.openOrFocusViewer();
+            }
+            const res = await controller.sendCommand('load', { songTitle: songId, autoPlay: true });
+            if (res && res.error) showToast(res.error);
+        }
+
+        // ── Unified Queue Rendering & Drag-to-Reorder ──────────────
+        function renderQueue(state) {
+            const queue = Array.isArray(state.queue) ? state.queue : [];
+            const currentId = state.songId;
+            const isPlaying = state.status === 'playing';
+
+            queueCountBadge.textContent = String(queue.length + (currentId ? 1 : 0));
+            clearQueueBtn.style.display = queue.length ? 'inline-block' : 'none';
+
+            if (currentId) {
+                const meta = cleanMeta(currentId);
+                nowPlayingSection.style.display = 'block';
+                npViz.classList.toggle('playing', isPlaying);
+                npTitle.textContent = meta.title;
+                npArtist.textContent = meta.artist || (isPlaying ? 'Playing' : 'Paused');
+                npDur.textContent = formatDuration(getSongDuration(currentId));
+            } else {
+                nowPlayingSection.style.display = 'none';
+            }
+
+            upNextLabel.style.display = queue.length ? 'block' : 'none';
+            queueEmptyEl.style.display = !queue.length && !currentId ? 'flex' : 'none';
+
+            queueListEl.innerHTML = '';
+            queue.forEach((songId, index) => {
+                const meta = cleanMeta(songId);
+                const item = document.createElement('div');
+                item.className = 'queue-item';
+                item.draggable = true;
+                item.dataset.index = String(index);
+
+                const handle = document.createElement('span');
+                handle.className = 'drag-handle';
+                handle.title = 'Drag to reorder';
+                handle.textContent = '⋮⋮';
+
+                const text = document.createElement('div');
+                text.className = 'queue-item-text';
+                text.title = 'Click to play now';
+                const tEl = document.createElement('div');
+                tEl.className = 'queue-item-title';
+                tEl.textContent = meta.title;
+                text.appendChild(tEl);
+                if (meta.artist) {
+                    const aEl = document.createElement('div');
+                    aEl.className = 'queue-item-artist';
+                    aEl.textContent = meta.artist;
+                    text.appendChild(aEl);
+                }
+                text.addEventListener('click', async () => {
+                    const nextQ = queue.filter((_, i) => i !== index);
+                    await controller.sendCommand('set_queue', { queue: nextQ });
+                    await playSongNow(songId);
+                });
+
+                const durSpan = document.createElement('span');
+                durSpan.className = 'queue-item-dur tabular';
+                durSpan.textContent = formatDuration(getSongDuration(songId));
+
+                const rm = document.createElement('button');
+                rm.className = 'queue-remove';
+                rm.type = 'button';
+                rm.title = 'Remove from queue';
+                rm.textContent = '×';
+                rm.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    controller.sendCommand('remove_from_queue', { songTitle: songId });
+                });
+
+                item.addEventListener('dragstart', (e) => {
+                    dragFromIdx = index;
+                    item.classList.add('dragging');
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', String(index));
+                });
+                item.addEventListener('dragend', () => {
+                    dragFromIdx = null;
+                    item.classList.remove('dragging');
+                    queueListEl.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+                });
+                item.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragFromIdx !== null && dragFromIdx !== index) {
+                        item.classList.add('drag-over');
+                    }
+                });
+                item.addEventListener('dragleave', () => item.classList.remove('drag-over'));
+                item.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    item.classList.remove('drag-over');
+                    const from = dragFromIdx;
+                    if (from === null || from === index) return;
+                    const updated = queue.slice();
+                    const [moved] = updated.splice(from, 1);
+                    updated.splice(index, 0, moved);
+                    controller.sendCommand('set_queue', { queue: updated });
+                });
+
+                item.appendChild(handle);
+                item.appendChild(text);
+                item.appendChild(durSpan);
+                item.appendChild(rm);
+                queueListEl.appendChild(item);
+            });
+        }
+
+        // ── Background Tasks Polling ───────────────────────────────
+        async function pollTasks() {
+            try {
+                const resp = await fetch('/api/tasks', { cache: 'no-store' });
+                if (!resp.ok) return;
+                const data = await resp.json();
+                const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+                renderTasks(tasks);
+                const hasRunning = tasks.some(t => t.state === 'running');
+                if (hadRunningTasks && !hasRunning) {
+                    fetchSongs();
+                }
+                hadRunningTasks = hasRunning;
+                if (tasks.some(t => t.state === 'done')) {
+                    fetchSongs();
+                }
+            } catch (e) {}
+        }
+
+        function renderTasks(tasks) {
+            tasksStrip.innerHTML = '';
+            for (const task of tasks) {
+                const card = document.createElement('div');
+                card.className = 'task-card' + (task.state === 'error' ? ' error' : task.state === 'done' ? ' done' : '');
+                const pct = Math.round(Math.max(0, Math.min(1, Number(task.progress || 0))) * 100);
+                card.innerHTML = `
+                    <div class="task-info">
+                        <div class="task-title"></div>
+                        <div class="task-msg"></div>
+                    </div>
+                    ${task.state === 'running' ? `<div class="task-bar"><div class="task-bar-fill" style="width:${pct}%"></div></div>` : ''}
+                    ${task.state !== 'running' ? `<button class="task-dismiss" type="button">Dismiss</button>` : ''}
+                `;
+                card.querySelector('.task-title').textContent = task.title || 'Processing track';
+                card.querySelector('.task-msg').textContent = task.msg || '';
+                const dBtn = card.querySelector('.task-dismiss');
+                if (dBtn) {
+                    dBtn.addEventListener('click', async () => {
+                        await fetch('/api/tasks/dismiss', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ taskId: task.id }),
+                        });
+                        pollTasks();
+                    });
+                }
+                tasksStrip.appendChild(card);
+            }
+        }
+
+        // ── Popovers & Drawer ──────────────────────────────────────
+        function closeAllPopovers() {
+            settingsPopover.classList.remove('open');
+            settingsToggleBtn.classList.remove('active');
+        }
+
+        settingsToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const willOpen = !settingsPopover.classList.contains('open');
+            settingsPopover.classList.toggle('open', willOpen);
+            settingsToggleBtn.classList.toggle('active', willOpen);
+            if (willOpen) refreshAudioDevices();
+        });
+        closeSettingsBtn.addEventListener('click', closeAllPopovers);
+
+        mixerToggleBtn.addEventListener('click', () => {
+            const collapsed = mixerPopover.classList.toggle('collapsed');
+            mixerToggleBtn.classList.toggle('active', !collapsed);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!settingsPopover.contains(e.target) && e.target !== settingsToggleBtn) {
+                closeAllPopovers();
+            }
+        });
+
+        async function refreshAudioDevices() {
+            const data = await controller.fetchAudioDevices();
+            if (!data) return;
+            const st = controller.getState() || {};
+            const populate = (sel, devs, curId) => {
+                const want = curId === null || curId === undefined ? 'default' : String(curId);
+                sel.innerHTML = '<option value="default">System Default</option>';
+                for (const d of (devs || [])) {
+                    const o = document.createElement('option');
+                    o.value = String(d.id);
+                    o.textContent = d.isDefault ? `${d.name} (Default)` : d.name;
+                    sel.appendChild(o);
+                }
+                sel.value = Array.from(sel.options).some(o => o.value === want) ? want : 'default';
+            };
+            populate(micInputSelect, data.inputs, st.micInputDevice);
+            populate(micOutputSelect, data.outputs, st.micOutputDevice);
+            exclusiveRow.style.display = data.exclusiveSupported ? 'inline-flex' : 'none';
+        }
+
+        // Song Details Drawer
+        async function openDrawer(songId) {
+            activeDrawerSong = songId;
+            drawerAltResults = [];
+            drawerAltSelect.style.display = 'none';
+            drawerAltStatus.textContent = '';
+            drawerOffsetSlider.value = '0';
+            drawerOffsetVal.textContent = '0.00s';
+            drawerTitle.textContent = cleanMeta(songId).title;
+            drawerRenameInput.value = songId;
+            drawerLyricsPreview.textContent = 'Loading...';
+            drawerFilesStatus.innerHTML = '';
+            drawerBackdrop.classList.add('open');
+            songDrawer.classList.add('open');
+
+            try {
+                const resp = await fetch(`/api/songs/details?song=${encodeURIComponent(songId)}`, { cache: 'no-store' });
+                if (!resp.ok) return;
+                const d = await resp.json();
+                drawerRawLrc = d.rawLrc || '';
+                renderDrawerPreview(drawerRawLrc);
+                renderDrawerFiles(d);
+            } catch (e) {}
+        }
+
+        function closeDrawer() {
+            drawerBackdrop.classList.remove('open');
+            songDrawer.classList.remove('open');
+            activeDrawerSong = null;
+        }
+
+        function renderDrawerPreview(text) {
+            const lines = String(text || '').split(/\r?\n/).filter(Boolean).slice(0, 40);
+            drawerLyricsPreview.textContent = lines.length ? lines.join('\n') : 'No lyrics available yet.';
+        }
+
+        function renderDrawerFiles(d) {
+            const rows = [
+                { key: 'stems', label: 'Audio stems', ok: !!d.hasStems },
+                { key: 'pitch', label: 'Pitch guide (pitch.csv)', ok: !!d.hasPitch },
+                { key: 'lyrics', label: 'Synced lyrics (song.lrc)', ok: !!d.hasLyrics },
+            ];
+            drawerFilesStatus.innerHTML = '';
+            for (const r of rows) {
+                const row = document.createElement('div');
+                row.className = 'status-row';
+                row.innerHTML = `<span>${r.ok ? '●' : '○'} ${r.label}</span>`;
+                row.style.color = r.ok ? '#86EFAC' : 'var(--text-secondary)';
+                const btn = document.createElement('button');
+                btn.className = 'btn-ghost-sm';
+                btn.type = 'button';
+                btn.textContent = r.ok ? 'Regenerate' : 'Generate';
+                btn.addEventListener('click', async () => {
+                    await fetch('/api/songs/reprocess', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ songId: d.id, target: r.key }),
+                    });
+                    showToast(`Started ${r.key} processing`);
+                    pollTasks();
+                });
+                row.appendChild(btn);
+                drawerFilesStatus.appendChild(row);
+            }
+        }
+
+        closeDrawerBtn.addEventListener('click', closeDrawer);
+        drawerBackdrop.addEventListener('click', closeDrawer);
+
+        drawerRenameBtn.addEventListener('click', async () => {
+            if (!activeDrawerSong) return;
+            const newTitle = drawerRenameInput.value.trim();
+            if (!newTitle || newTitle === activeDrawerSong) return;
+            const resp = await fetch('/api/songs/rename', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ songId: activeDrawerSong, newTitle }),
+            });
+            const data = await resp.json();
+            if (resp.ok && data.ok) {
+                activeDrawerSong = data.id;
+                drawerTitle.textContent = data.meta.title;
+                showToast('Song renamed');
+                fetchSongs();
+            } else {
+                showToast(data.error || 'Could not rename song');
+            }
+        });
+
+        drawerSearchLyricsBtn.addEventListener('click', async () => {
+            if (!activeDrawerSong) return;
+            drawerAltStatus.textContent = 'Searching...';
+            const resp = await fetch('/api/songs/lyrics/search', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ query: drawerRenameInput.value.trim() || activeDrawerSong }),
+            });
+            const data = await resp.json();
+            drawerAltResults = Array.isArray(data.results) ? data.results : [];
+            drawerAltStatus.textContent = `${drawerAltResults.length} found`;
+            if (drawerAltResults.length) {
+                drawerAltSelect.innerHTML = '<option value="current">Current (song.lrc)</option>';
+                drawerAltResults.forEach((_, idx) => {
+                    const o = document.createElement('option');
+                    o.value = String(idx);
+                    o.textContent = `Alternative #${idx + 1}`;
+                    drawerAltSelect.appendChild(o);
+                });
+                drawerAltSelect.style.display = 'block';
+            }
+        });
+
+        drawerAltSelect.addEventListener('change', () => {
+            const val = drawerAltSelect.value;
+            renderDrawerPreview(val === 'current' ? drawerRawLrc : drawerAltResults[Number(val)]);
+        });
+
+        drawerOffsetSlider.addEventListener('input', () => {
+            const v = Number(drawerOffsetSlider.value);
+            drawerOffsetVal.textContent = `${v >= 0 ? '+' : ''}${v.toFixed(2)}s`;
+        });
+
+        drawerSaveLyricsBtn.addEventListener('click', async () => {
+            if (!activeDrawerSong) return;
+            const val = drawerAltSelect.style.display !== 'none' ? drawerAltSelect.value : 'current';
+            const text = val === 'current' ? drawerRawLrc : drawerAltResults[Number(val)];
+            const offsetSeconds = Number(drawerOffsetSlider.value || 0);
+            const resp = await fetch('/api/songs/lyrics/save', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ songId: activeDrawerSong, lrcText: text, offsetSeconds }),
+            });
+            const data = await resp.json();
+            if (resp.ok && data.ok) {
+                drawerRawLrc = data.rawLrc;
+                drawerOffsetSlider.value = '0';
+                drawerOffsetVal.textContent = '0.00s';
+                renderDrawerPreview(drawerRawLrc);
+                showToast('Lyrics saved');
+            }
+        });
+
+        drawerAiResyncBtn.addEventListener('click', async () => {
+            if (!activeDrawerSong) return;
+            const val = drawerAltSelect.style.display !== 'none' ? drawerAltSelect.value : 'current';
+            const text = val === 'current' ? drawerRawLrc : drawerAltResults[Number(val)];
+            await fetch('/api/songs/reprocess', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ songId: activeDrawerSong, target: 'ai-sync', lrcText: text }),
+            });
+            showToast('AI lyric alignment started');
+            pollTasks();
+        });
+
+        // ── Wire Events ────────────────────────────────────────────
+        addUrlForm.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const url = youtubeUrlInput.value.trim();
+            if (!url) return;
+            addUrlBtn.disabled = true;
+            try {
+                const resp = await fetch('/api/songs/process', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ url }),
+                });
+                const data = await resp.json();
+                if (!resp.ok) {
+                    showToast(data.error || 'Could not add song');
+                } else {
+                    youtubeUrlInput.value = '';
+                    showToast('Adding song to your library…');
+                    pollTasks();
+                }
+            } catch (err) {
+                showToast('Failed to reach server');
+            } finally {
+                addUrlBtn.disabled = false;
+            }
+        });
+
+        searchInput.addEventListener('input', () => {
+            searchQuery = searchInput.value;
+            searchClearBtn.classList.toggle('visible', searchQuery.length > 0);
+            renderLibrary();
+        });
+        searchClearBtn.addEventListener('click', () => {
+            searchQuery = '';
+            searchInput.value = '';
+            searchClearBtn.classList.remove('visible');
+            renderLibrary();
+            searchInput.focus();
+        });
+
+        clearQueueBtn.addEventListener('click', () => controller.sendCommand('set_queue', { queue: [] }));
+
+        launchStageBtn.addEventListener('click', () => controller.openOrFocusViewer());
+        playPauseBtn.addEventListener('click', () => {
+            ensureWebAudio();
+            controller.togglePlayPauseFromUserGesture();
+        });
+        stopBtn.addEventListener('click', () => controller.stop());
+        nextBtn.addEventListener('click', () => {
+            ensureWebAudio();
+            controller.nextSong();
+        });
+
+        seekBar.addEventListener('input', () => {
+            updateRangeTrack(seekBar, Number(seekBar.value), 0, Number(seekBar.max) || 100, '#6366F1');
+            controller.beginScrub(seekBar.value);
+        });
+        seekBar.addEventListener('change', () => controller.commitScrub(seekBar.value));
+
+        // Dock volume sliders
+        instVol.addEventListener('input', () => {
+            draggingInst = true;
+            const v = Number(instVol.value);
+            instVolVal.textContent = `${v}%`;
+            updateRangeTrack(instVol, v, 0, 100, '#6366F1');
+            if (controller.isNativeAudio()) {
+                throttledSend('inst', () => controller.setVolumes(v / 100, undefined));
+            } else {
+                ensureWebAudio();
+                applyGainVolumes(v / 100, Number(vocVol.value) / 100);
+            }
+        });
+        instVol.addEventListener('change', () => {
+            draggingInst = false;
+            controller.setVolumes(Number(instVol.value) / 100, undefined);
+        });
+
+        vocVol.addEventListener('input', () => {
+            draggingVoc = true;
+            const v = Number(vocVol.value);
+            vocVolVal.textContent = `${v}%`;
+            updateRangeTrack(vocVol, v, 0, 100, '#9B5DE5');
+            if (controller.isNativeAudio()) {
+                throttledSend('voc', () => controller.setVolumes(undefined, v / 100));
+            } else {
+                ensureWebAudio();
+                applyGainVolumes(Number(instVol.value) / 100, v / 100);
+            }
+        });
+        vocVol.addEventListener('change', () => {
+            draggingVoc = false;
+            controller.setVolumes(undefined, Number(vocVol.value) / 100);
+        });
+
+        // DAW fader helper (with double-click reset)
+        function bindDawFader(el, fillEl, valEl, min, max, onChange, formatFn) {
+            el.addEventListener('input', () => {
+                const v = Number(el.value);
+                updateDawFill(fillEl, v, min, max);
+                valEl.textContent = formatFn ? formatFn(v) : `${v}%`;
+                onChange(v, false);
+            });
+            el.addEventListener('change', () => {
+                const v = Number(el.value);
+                onChange(v, true);
+            });
+            el.addEventListener('dblclick', () => {
+                const def = Number(el.dataset.default || 0);
+                el.value = String(def);
+                updateDawFill(fillEl, def, min, max);
+                valEl.textContent = formatFn ? formatFn(def) : `${def}%`;
+                onChange(def, true);
+            });
+        }
+
+        micToggleBtn.addEventListener('click', () => {
+            const next = !micEnabledLocal;
+            micEnabledLocal = next;
+            micToggleBtn.textContent = next ? 'Live' : 'Muted';
+            micToggleBtn.classList.toggle('on', next);
+            controller.setMicSettings({ enabled: next });
+        });
+
+        bindDawFader(micVol, micVolFill, micVolVal, 0, 400, (v, done) => {
+            draggingMic = !done;
+            if (done) controller.setMicSettings({ volume: v / 100 });
+            else throttledSend('mic', () => controller.setMicSettings({ volume: v / 100 }));
+        });
+        bindDawFader(confSlider, confFill, confVal, 0, 100, (v, done) => {
+            draggingConf = !done;
+            if (done) controller.setConfidenceThreshold(v / 100);
+            else throttledSend('conf', () => controller.setConfidenceThreshold(v / 100));
+        });
+        bindDawFader(micReverb, micReverbFill, micReverbVal, 0, 100, (v, done) => {
+            draggingReverb = !done;
+            if (done) controller.setMicSettings({ reverb: v / 100 });
+            else throttledSend('rev', () => controller.setMicSettings({ reverb: v / 100 }));
+        });
+        bindDawFader(micEcho, micEchoFill, micEchoVal, 0, 100, (v, done) => {
+            draggingEcho = !done;
+            if (done) controller.setMicSettings({ echo: v / 100 });
+            else throttledSend('echo', () => controller.setMicSettings({ echo: v / 100 }));
+        });
+        bindDawFader(micAutotune, micAutotuneFill, micAutotuneVal, 0, 200, (v, done) => {
+            draggingAutotune = !done;
+            micAutotuneVal.classList.toggle('tpain', v > 100);
+            if (done) controller.setMicSettings({ autotune: v / 100 });
+            else throttledSend('at', () => controller.setMicSettings({ autotune: v / 100 }));
+        }, (v) => (v > 100 ? `${v}% · T-Pain` : `${v}%`));
+        bindDawFader(micGate, micGateFill, micGateVal, 0, 100, (v, done) => {
+            draggingGate = !done;
+            if (done) controller.setMicSettings({ gate: v / 100 });
+            else throttledSend('gate', () => controller.setMicSettings({ gate: v / 100 }));
+        });
+        bindDawFader(micHpf, micHpfFill, micHpfVal, 0, 100, (v, done) => {
+            draggingHpf = !done;
+            if (done) controller.setMicSettings({ hpf: v / 100 });
+            else throttledSend('hpf', () => controller.setMicSettings({ hpf: v / 100 }));
+        }, formatHpfLabel);
+        bindDawFader(micDeesser, micDeesserFill, micDeesserVal, 0, 100, (v, done) => {
+            draggingDeesser = !done;
+            if (done) controller.setMicSettings({ deesser: v / 100 });
+            else throttledSend('deess', () => controller.setMicSettings({ deesser: v / 100 }));
+        });
+        bindDawFader(micComp, micCompFill, micCompVal, 0, 100, (v, done) => {
+            draggingComp = !done;
+            if (done) controller.setMicSettings({ compressor: v / 100 });
+            else throttledSend('comp', () => controller.setMicSettings({ compressor: v / 100 }));
+        });
+        bindDawFader(micDoubler, micDoublerFill, micDoublerVal, 0, 100, (v, done) => {
+            draggingDoubler = !done;
+            if (done) controller.setMicSettings({ doubler: v / 100 });
+            else throttledSend('dbl', () => controller.setMicSettings({ doubler: v / 100 }));
+        });
+        bindDawFader(micHarmony, micHarmonyFill, micHarmonyVal, 0, 100, (v, done) => {
+            draggingHarmony = !done;
+            micHarmonyBtn.classList.toggle('on', v > 0);
+            micHarmonyBtn.textContent = v > 0 ? 'On' : 'Backup';
+            if (done) controller.setMicSettings({ harmony: v / 100 });
+            else throttledSend('harm', () => controller.setMicSettings({ harmony: v / 100 }));
+        });
+
+        micHarmonyBtn.addEventListener('click', () => {
+            const cur = Number(micHarmony.value || 0);
+            const next = cur > 0 ? 0 : 55;
+            micHarmony.value = String(next);
+            micHarmonyVal.textContent = `${next}%`;
+            updateDawFill(micHarmonyFill, next, 0, 100);
+            micHarmonyBtn.classList.toggle('on', next > 0);
+            micHarmonyBtn.textContent = next > 0 ? 'On' : 'Backup';
+            controller.setMicSettings({ harmony: next / 100 });
+        });
+
+        micRadioBtn.addEventListener('click', () => {
+            const next = !micRadioLocal;
+            micRadioLocal = next;
+            micRadioBtn.classList.toggle('on', next);
+            micRadioBtn.textContent = next ? 'Radio On' : 'Radio Off';
+            controller.setMicSettings({ radio: next });
+        });
+
+        micVoiceFxSelect.addEventListener('change', () => {
+            controller.setMicSettings({ voiceFx: micVoiceFxSelect.value });
+        });
+
+        micInputSelect.addEventListener('change', () => {
+            const val = micInputSelect.value === 'default' ? null : Number(micInputSelect.value);
+            controller.setMicSettings({ inputDevice: val });
+        });
+        micOutputSelect.addEventListener('change', () => {
+            const val = micOutputSelect.value === 'default' ? null : Number(micOutputSelect.value);
+            controller.setMicSettings({ outputDevice: val });
+        });
+        exclusiveCheckbox.addEventListener('change', () => {
+            controller.setMicSettings({ exclusive: exclusiveCheckbox.checked });
+        });
+        refreshDevicesBtn.addEventListener('click', () => refreshAudioDevices());
+
+        // Keyboard shortcut: Space toggles play/pause when not typing in an input
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) {
+                e.preventDefault();
+                if (!playPauseBtn.disabled) {
+                    ensureWebAudio();
+                    controller.togglePlayPauseFromUserGesture();
+                }
+            }
+            if (e.key === 'Escape') {
+                closeAllPopovers();
+                closeDrawer();
+            }
+        });
+
+        // ── Boot ───────────────────────────────────────────────────
+        controller.start();
+        fetchSongs();
+        pollTasks();
+        tasksPollTimer = setInterval(pollTasks, 1500);
+    </script>
+</body>
+</html>
