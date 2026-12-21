@@ -429,13 +429,26 @@ class TestNativeAudioEngine(unittest.TestCase):
 
     def test_mic_volume_clamp_health_and_telemetry_fields(self) -> None:
         snap = self.sync_state.set_mic_settings(volume=12.0)
-        self.assertEqual(snap["micVolume"], 8.0)
+        self.assertEqual(snap["micVolume"], 4.0)
 
         engine = NativeAudioEngine(
             music_dir=self.music_dir,
             sync_state=self.sync_state,
             sd_module=None,
         )
+        self.sync_state.add_listener(engine.on_state_change)
+        indata = np.full((128, 1), 0.1, dtype=np.float32)
+        out_zero = np.zeros((128, 2), dtype=np.float32)
+        out_high = np.zeros((128, 2), dtype=np.float32)
+        self.sync_state.set_mic_settings(enabled=True, volume=0.0)
+        engine._process_block(indata, out_zero, 128, write_telemetry_ring=False)
+        engine._process_block(indata, out_zero, 128, write_telemetry_ring=False)
+        np.testing.assert_allclose(out_zero, 0.0, atol=1e-6)
+        self.sync_state.set_mic_settings(enabled=True, volume=4.0)
+        engine._process_block(indata, out_high, 128, write_telemetry_ring=False)
+        engine._process_block(indata, out_high, 128, write_telemetry_ring=False)
+        np.testing.assert_allclose(out_high, 0.4 * 1.0, atol=1e-5)
+
         engine._in_xruns = 2
         engine._out_xruns = 1
         engine._mic_peak = 0.25
