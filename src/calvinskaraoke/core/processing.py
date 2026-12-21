@@ -26,6 +26,72 @@ from scipy.signal import medfilt
 import pandas as pd
 import torchcrepe
 
+_COOKIE_BROWSERS = ("firefox", "chrome", "edge", "brave", "opera", "vivaldi", "chromium", "safari")
+_COOKIE_FILE_CANDIDATES = (Path("./data/cookies.txt"), Path("./cookies.txt"))
+
+
+class _SilentLogger:
+    def debug(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        pass
+
+    def error(self, msg: str) -> None:
+        pass
+
+
+def _run_yt_dlp_with_cookie_retry(
+    ydl_opts: dict,
+    action: Callable[[yt_dlp.YoutubeDL], object],
+    progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
+):
+    silent_logger = _SilentLogger()
+    attempt_opts = dict(ydl_opts)
+    attempt_opts.setdefault("logger", silent_logger)
+
+    try:
+        with yt_dlp.YoutubeDL(attempt_opts) as ydl:
+            return action(ydl)
+    except yt_dlp.utils.YoutubeDLError as first_error:
+        retry_errors: list[str] = []
+
+        for cookie_file in _COOKIE_FILE_CANDIDATES:
+            if cookie_file.is_file():
+                if progress_cb:
+                    progress_cb(f"Retrying with {cookie_file.name}...", None)
+                retry_opts = dict(attempt_opts)
+                retry_opts["cookiefile"] = str(cookie_file)
+                try:
+                    with yt_dlp.YoutubeDL(retry_opts) as ydl:
+                        return action(ydl)
+                except (yt_dlp.utils.YoutubeDLError, OSError, ValueError) as exc:
+                    retry_errors.append(f"{cookie_file}: {exc}")
+
+        for browser in _COOKIE_BROWSERS:
+            if progress_cb:
+                progress_cb(f"Retrying with {browser} cookies...", None)
+            retry_opts = dict(attempt_opts)
+            retry_opts["cookiesfrombrowser"] = (browser,)
+            try:
+                with yt_dlp.YoutubeDL(retry_opts) as ydl:
+                    return action(ydl)
+            except FileNotFoundError:
+                continue
+            except (yt_dlp.utils.YoutubeDLError, OSError, ValueError) as exc:
+                msg = str(exc)
+                if "could not find" not in msg.lower() and "unsupported platform" not in msg.lower():
+                    retry_errors.append(f"{browser}: {msg}")
+
+        if retry_errors:
+            details = "; ".join(retry_errors)
+            raise yt_dlp.utils.DownloadError(
+                f"{first_error}\nCookie retry also failed ({details}). "
+                "Close Chrome/Edge so yt-dlp can read cookies, use Firefox, or save exported cookies to data/cookies.txt."
+            ) from first_error
+        raise first_error
+
+
 def get_song_title(url: str) -> str:
     ydl_opts = {
         "quiet": True,
@@ -34,8 +100,10 @@ def get_song_title(url: str) -> str:
         "js_runtimes": {"node": {}},
         "remote_components": {"ejs:github"},
     }
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+    info = _run_yt_dlp_with_cookie_retry(
+        ydl_opts,
+        lambda ydl: ydl.extract_info(url, download=False),
+    )
     return sanitize_title(info.get("title", "Unknown title"))
 
 
@@ -62,8 +130,11 @@ def download_audio(url: str, song_dir: Path, progress_cb: Optional[Callable[[str
         "progress_hooks": [hook] if progress_cb else [],
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
+    _run_yt_dlp_with_cookie_retry(
+        ydl_opts,
+        lambda ydl: ydl.download([url]),
+        progress_cb=progress_cb,
+    )
 
     downloaded_audio = find_downloaded_audio(song_dir)
     if downloaded_audio is None:
