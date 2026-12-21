@@ -362,14 +362,14 @@
             const body = {};
             if (instrumental !== undefined) body.instrumental = clamp(instrumental, 0, 1);
             if (vocals !== undefined) body.vocals = clamp(vocals, 0, 1);
-            if (mic !== undefined) body.mic = clamp(mic, 0, 8);
+            if (mic !== undefined) body.mic = clamp(mic, 0, 4);
             return sendCommand('set_volumes', body);
         }
 
         async function setMicSettings(patch) {
             const body = Object.assign({}, patch || {});
             if (body.volume !== undefined) {
-                body.volume = clamp(body.volume, 0, 8);
+                body.volume = clamp(body.volume, 0, 4);
             }
             if (body.reverb !== undefined) {
                 body.reverb = clamp(body.reverb, 0, 1);

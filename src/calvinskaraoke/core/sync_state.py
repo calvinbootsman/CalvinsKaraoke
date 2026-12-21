@@ -528,7 +528,7 @@ class PlaybackSyncState:
             if vocals is not None:
                 self.vocals_volume = _clamp(_safe_float(vocals, self.vocals_volume))
             if mic is not None:
-                self.mic_volume = _clamp(_safe_float(mic, self.mic_volume), low=0.0, high=8.0)
+                self.mic_volume = _clamp(_safe_float(mic, self.mic_volume), low=0.0, high=4.0)
             return self._commit_and_broadcast_locked(bump_version=True)
 
     def set_mic_settings(
@@ -547,7 +547,7 @@ class PlaybackSyncState:
             if enabled is not None:
                 self.mic_enabled = bool(enabled)
             if volume is not None:
-                self.mic_volume = _clamp(_safe_float(volume, self.mic_volume), low=0.0, high=8.0)
+                self.mic_volume = _clamp(_safe_float(volume, self.mic_volume), low=0.0, high=4.0)
             if reverb is not None:
                 self.mic_reverb = _clamp(_safe_float(reverb, self.mic_reverb), low=0.0, high=1.0)
             if echo is not None:
