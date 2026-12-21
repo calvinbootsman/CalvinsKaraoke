@@ -553,7 +553,7 @@ class PlaybackSyncState:
             if echo is not None:
                 self.mic_echo = _clamp(_safe_float(echo, self.mic_echo), low=0.0, high=1.0)
             if autotune is not None:
-                self.mic_autotune = _clamp(_safe_float(autotune, self.mic_autotune), low=0.0, high=1.0)
+                self.mic_autotune = _clamp(_safe_float(autotune, self.mic_autotune), low=0.0, high=2.0)
             if exclusive is not None:
                 self.mic_exclusive = bool(exclusive)
             if input_device is not _UNSET:

@@ -378,7 +378,7 @@
                 body.echo = clamp(body.echo, 0, 1);
             }
             if (body.autotune !== undefined) {
-                body.autotune = clamp(body.autotune, 0, 1);
+                body.autotune = clamp(body.autotune, 0, 2);
             }
             return sendCommand('set_mic', body);
         }

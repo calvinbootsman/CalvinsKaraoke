@@ -19,7 +19,9 @@ _ECHO_DELAY_SECONDS = 0.28
 _AUTOTUNE_ANALYSIS_LEN = 1024
 _AUTOTUNE_RING_LEN = 2048
 _AUTOTUNE_WINDOW_LEN = 768
+_AUTOTUNE_OVERDRIVE_MIN_WINDOW_LEN = 256
 _AUTOTUNE_MIN_DELAY = 16.0
+AUTOTUNE_MAX = 2.0
 
 
 def _clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:
@@ -125,12 +127,18 @@ def _estimate_pitch_fast(
     return rms, freq
 
 
-def snap_to_chromatic_hz(freq_hz: float) -> float:
-    """Return the nearest equal-temperament chromatic semitone frequency (A4 = 440 Hz)."""
+def snap_to_step_hz(freq_hz: float, step_semitones: float = 1.0) -> float:
+    """Return the nearest equal-temperament pitch snapped to a semitone grid."""
     if not math.isfinite(freq_hz) or freq_hz <= 0.0:
         return 0.0
-    midi = round(69.0 + 12.0 * math.log2(freq_hz / 440.0))
+    step = max(0.5, float(step_semitones))
+    midi = round((69.0 + 12.0 * math.log2(freq_hz / 440.0)) / step) * step
     return float(440.0 * (2.0 ** ((midi - 69.0) / 12.0)))
+
+
+def snap_to_chromatic_hz(freq_hz: float) -> float:
+    """Return the nearest equal-temperament chromatic semitone frequency (A4 = 440 Hz)."""
+    return snap_to_step_hz(freq_hz, step_semitones=1.0)
 
 
 class _CombFilter:
@@ -242,6 +250,7 @@ class VocalEffectsProcessor:
         self._at_ring = np.zeros(_AUTOTUNE_RING_LEN, dtype=np.float32)
         self._at_write_pos = 0
         self._at_phase = 0.0
+        self._at_hi_phase = 0.0
         self._at_ratio = 1.0
         self._at_target_ratio = 1.0
         self._at_frames_since_detect = 0
@@ -266,6 +275,7 @@ class VocalEffectsProcessor:
         self._at_ring.fill(0.0)
         self._at_write_pos = 0
         self._at_phase = 0.0
+        self._at_hi_phase = 0.0
         self._at_ratio = 1.0
         self._at_target_ratio = 1.0
         self._at_frames_since_detect = 0
@@ -302,27 +312,50 @@ class VocalEffectsProcessor:
                 ring[:rem] = x[first:]
             self._at_write_pos = (w + n) % cap
 
-        # Update pitch estimate periodically (~every 256 samples / 5.3 ms at 48 kHz)
+        overdrive = max(0.0, min(1.0, amount - 1.0))
+        wet_mix = min(1.0, amount)
+
+        # Update pitch estimate periodically (~5.3 ms normally, every ~2.7 ms in overdrive)
+        detect_interval = 128 if overdrive > 0.0 else 256
         self._at_frames_since_detect += n
-        if self._at_frames_since_detect >= 256:
+        if self._at_frames_since_detect >= detect_interval:
             self._at_frames_since_detect = 0
             window = self._read_analysis_window(_AUTOTUNE_ANALYSIS_LEN)
             _rms, freq_hz = _estimate_pitch_fast(window, self.sample_rate)
             if freq_hz > 0.0:
-                target_hz = snap_to_chromatic_hz(freq_hz)
+                if overdrive >= 0.75:
+                    step_semitones = 7.0
+                elif overdrive >= 0.50:
+                    step_semitones = 4.0
+                elif overdrive >= 0.25:
+                    step_semitones = 3.0
+                elif overdrive > 0.0:
+                    step_semitones = 2.0
+                else:
+                    step_semitones = 1.0
+                target_hz = snap_to_step_hz(freq_hz, step_semitones=step_semitones)
                 raw_ratio = target_hz / freq_hz
-                # Keep correction natural within ±2 semitones
-                self._at_target_ratio = max(0.89, min(1.12, raw_ratio))
+                # Natural ±2 semitones normally; huge ±6 semitone hard-tuned jumps in overdrive
+                if overdrive > 0.0:
+                    self._at_target_ratio = max(0.707, min(1.414, raw_ratio))
+                else:
+                    self._at_target_ratio = max(0.89, min(1.12, raw_ratio))
             else:
                 self._at_target_ratio = 1.0
 
-        # Retune speed scales with slider: 100% = near-instant snap, lower = gentle glide
-        glide = 0.08 + 0.55 * amount
+        # Retune speed scales with slider: 100% = fast snap, >100% = 0 ms instant hard lock
+        if overdrive > 0.0:
+            glide = 1.0
+        else:
+            glide = 0.08 + 0.55 * amount
         self._at_ratio += (self._at_target_ratio - self._at_ratio) * glide
         ratio = self._at_ratio
 
         # Dual-tap Hann-windowed granular delay-line pitch shifter (zero Python sample loop)
-        span = float(_AUTOTUNE_WINDOW_LEN) - _AUTOTUNE_MIN_DELAY
+        window_len = float(_AUTOTUNE_WINDOW_LEN)
+        if overdrive > 0.0:
+            window_len -= (float(_AUTOTUNE_WINDOW_LEN) - float(_AUTOTUNE_OVERDRIVE_MIN_WINDOW_LEN)) * overdrive
+        span = window_len - _AUTOTUNE_MIN_DELAY
         phase_inc = (1.0 - ratio) / span
         idx = np.arange(n, dtype=np.float32)
 
@@ -331,6 +364,10 @@ class VocalEffectsProcessor:
         self._at_phase = float((self._at_phase + phase_inc * n) % 1.0)
 
         w1 = np.float32(0.5) - np.float32(0.5) * np.cos(np.float32(2.0 * math.pi) * p1)
+        if overdrive > 0.0:
+            # Sharpen grain crossfade in overdrive for a crisp stepped digital/robotic chirp
+            contrast = np.float32(1.0 + 1.5 * overdrive)
+            w1 = np.clip((w1 - np.float32(0.5)) * contrast + np.float32(0.5), np.float32(0.0), np.float32(1.0))
         w2 = np.float32(1.0) - w1
 
         # Absolute write positions for each sample in this block
@@ -347,7 +384,25 @@ class VocalEffectsProcessor:
             return ring[i0] * (np.float32(1.0) - frac) + ring[i1] * frac
 
         wet = _read_interp(d1) * w1 + _read_interp(d2) * w2
-        mix = np.float32(amount)
+        if overdrive > 0.0:
+            # Quantized upper-octave robotic shimmer tap
+            hi_inc = (1.0 - ratio * 2.0) / span
+            hp1 = (self._at_hi_phase + hi_inc * idx) % 1.0
+            hp2 = (hp1 + 0.5) % 1.0
+            self._at_hi_phase = float((self._at_hi_phase + hi_inc * n) % 1.0)
+            hw1 = np.float32(0.5) - np.float32(0.5) * np.cos(np.float32(2.0 * math.pi) * hp1)
+            hw2 = np.float32(1.0) - hw1
+            hi_wet = (
+                _read_interp(_AUTOTUNE_MIN_DELAY + span * hp1) * hw1
+                + _read_interp(_AUTOTUNE_MIN_DELAY + span * hp2) * hw2
+            )
+            hi_mix = np.float32(0.38 * overdrive)
+            wet = wet * (np.float32(1.0) - hi_mix) + hi_wet * hi_mix
+
+            # Heavy normalized soft-clip sheen for punchy synthetic T-Pain edge
+            drive = np.float32(1.0 + 3.2 * overdrive)
+            wet = np.tanh(wet * drive) / np.float32(math.tanh(float(drive)))
+        mix = np.float32(wet_mix)
         return x * (np.float32(1.0) - mix) + wet * mix
 
     def _process_echo(self, x: np.ndarray, amount: float) -> np.ndarray:
@@ -416,7 +471,7 @@ class VocalEffectsProcessor:
 
         target_rev = _clamp(reverb)
         target_ech = _clamp(echo)
-        target_at = _clamp(autotune)
+        target_at = _clamp(autotune, low=0.0, high=AUTOTUNE_MAX)
 
         # Smooth slider changes across blocks to prevent clicks
         self._cur_reverb += (target_rev - self._cur_reverb) * 0.25
