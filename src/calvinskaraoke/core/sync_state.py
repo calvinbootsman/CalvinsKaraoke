@@ -62,6 +62,14 @@ class PlaybackSyncState:
         self.mic_reverb: float = 0.0
         self.mic_echo: float = 0.0
         self.mic_autotune: float = 0.0
+        self.mic_hpf: float = 0.0
+        self.mic_compressor: float = 0.0
+        self.mic_deesser: float = 0.0
+        self.mic_gate: float = 0.0
+        self.mic_doubler: float = 0.0
+        self.mic_harmony: float = 0.0
+        self.mic_radio: bool = False
+        self.mic_voice_fx: str = "none"
         self.mic_exclusive: bool = sys.platform == "win32"
         self.mic_input_device: int | None = None
         self.mic_output_device: int | None = None
@@ -144,6 +152,14 @@ class PlaybackSyncState:
             "micReverb": round(self.mic_reverb, 4),
             "micEcho": round(self.mic_echo, 4),
             "micAutotune": round(self.mic_autotune, 4),
+            "micHpf": round(self.mic_hpf, 4),
+            "micCompressor": round(self.mic_compressor, 4),
+            "micDeesser": round(self.mic_deesser, 4),
+            "micGate": round(self.mic_gate, 4),
+            "micDoubler": round(self.mic_doubler, 4),
+            "micHarmony": round(self.mic_harmony, 4),
+            "micRadio": self.mic_radio,
+            "micVoiceFx": self.mic_voice_fx,
             "micExclusive": self.mic_exclusive,
             "micInputDevice": self.mic_input_device,
             "micOutputDevice": self.mic_output_device,
@@ -539,6 +555,14 @@ class PlaybackSyncState:
         reverb: float | None = None,
         echo: float | None = None,
         autotune: float | None = None,
+        hpf: float | None = None,
+        compressor: float | None = None,
+        deesser: float | None = None,
+        gate: float | None = None,
+        doubler: float | None = None,
+        harmony: float | None = None,
+        radio: bool | None = None,
+        voice_fx: str | None = None,
         exclusive: bool | None = None,
         input_device: Any = _UNSET,
         output_device: Any = _UNSET,
@@ -554,6 +578,23 @@ class PlaybackSyncState:
                 self.mic_echo = _clamp(_safe_float(echo, self.mic_echo), low=0.0, high=1.0)
             if autotune is not None:
                 self.mic_autotune = _clamp(_safe_float(autotune, self.mic_autotune), low=0.0, high=2.0)
+            if hpf is not None:
+                self.mic_hpf = _clamp(_safe_float(hpf, self.mic_hpf), low=0.0, high=1.0)
+            if compressor is not None:
+                self.mic_compressor = _clamp(_safe_float(compressor, self.mic_compressor), low=0.0, high=1.0)
+            if deesser is not None:
+                self.mic_deesser = _clamp(_safe_float(deesser, self.mic_deesser), low=0.0, high=1.0)
+            if gate is not None:
+                self.mic_gate = _clamp(_safe_float(gate, self.mic_gate), low=0.0, high=1.0)
+            if doubler is not None:
+                self.mic_doubler = _clamp(_safe_float(doubler, self.mic_doubler), low=0.0, high=1.0)
+            if harmony is not None:
+                self.mic_harmony = _clamp(_safe_float(harmony, self.mic_harmony), low=0.0, high=1.0)
+            if radio is not None:
+                self.mic_radio = bool(radio)
+            if voice_fx is not None:
+                mode = str(voice_fx).strip().lower()
+                self.mic_voice_fx = mode if mode in ("none", "chipmunk", "monster", "robot") else "none"
             if exclusive is not None:
                 self.mic_exclusive = bool(exclusive)
             if input_device is not _UNSET:

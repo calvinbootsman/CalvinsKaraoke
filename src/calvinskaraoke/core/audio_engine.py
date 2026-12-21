@@ -459,6 +459,14 @@ class NativeAudioEngine:
         self._target_mic_reverb: float = 0.0
         self._target_mic_echo: float = 0.0
         self._target_mic_autotune: float = 0.0
+        self._target_mic_hpf: float = 0.0
+        self._target_mic_compressor: float = 0.0
+        self._target_mic_deesser: float = 0.0
+        self._target_mic_gate: float = 0.0
+        self._target_mic_doubler: float = 0.0
+        self._target_mic_harmony: float = 0.0
+        self._target_mic_radio: bool = False
+        self._target_mic_voice_fx: str = "none"
         self._mic_enabled: bool = False
         self._input_device: int | None = None
         self._output_device: int | None = None
@@ -795,6 +803,14 @@ class NativeAudioEngine:
         self._target_mic_reverb = float(snapshot.get("micReverb", 0.0))
         self._target_mic_echo = float(snapshot.get("micEcho", 0.0))
         self._target_mic_autotune = float(snapshot.get("micAutotune", 0.0))
+        self._target_mic_hpf = float(snapshot.get("micHpf", 0.0))
+        self._target_mic_compressor = float(snapshot.get("micCompressor", 0.0))
+        self._target_mic_deesser = float(snapshot.get("micDeesser", 0.0))
+        self._target_mic_gate = float(snapshot.get("micGate", 0.0))
+        self._target_mic_doubler = float(snapshot.get("micDoubler", 0.0))
+        self._target_mic_harmony = float(snapshot.get("micHarmony", 0.0))
+        self._target_mic_radio = bool(snapshot.get("micRadio", False))
+        self._target_mic_voice_fx = str(snapshot.get("micVoiceFx", "none"))
         self._target_inst_vol = float(snapshot.get("instrumentalVolume", 1.0))
         self._target_voc_vol = float(snapshot.get("vocalsVolume", 1.0))
         self.on_state_change(snapshot)
@@ -1273,6 +1289,14 @@ class NativeAudioEngine:
         self._target_mic_reverb = float(snapshot.get("micReverb", 0.0))
         self._target_mic_echo = float(snapshot.get("micEcho", 0.0))
         self._target_mic_autotune = float(snapshot.get("micAutotune", 0.0))
+        self._target_mic_hpf = float(snapshot.get("micHpf", 0.0))
+        self._target_mic_compressor = float(snapshot.get("micCompressor", 0.0))
+        self._target_mic_deesser = float(snapshot.get("micDeesser", 0.0))
+        self._target_mic_gate = float(snapshot.get("micGate", 0.0))
+        self._target_mic_doubler = float(snapshot.get("micDoubler", 0.0))
+        self._target_mic_harmony = float(snapshot.get("micHarmony", 0.0))
+        self._target_mic_radio = bool(snapshot.get("micRadio", False))
+        self._target_mic_voice_fx = str(snapshot.get("micVoiceFx", "none"))
         self._mic_enabled = bool(snapshot.get("micEnabled", False))
 
         song_id = snapshot.get("songId")
@@ -1459,6 +1483,14 @@ class NativeAudioEngine:
                     reverb=self._target_mic_reverb,
                     echo=self._target_mic_echo,
                     autotune=self._target_mic_autotune,
+                    hpf=self._target_mic_hpf,
+                    compressor=self._target_mic_compressor,
+                    deesser=self._target_mic_deesser,
+                    gate=self._target_mic_gate,
+                    doubler=self._target_mic_doubler,
+                    harmony=self._target_mic_harmony,
+                    radio=self._target_mic_radio,
+                    voice_fx=self._target_mic_voice_fx,
                 )
                 if abs(cur_mic - target_mic) > 1e-4:
                     mic_ramp = np.linspace(cur_mic, target_mic, frames, dtype=np.float32)

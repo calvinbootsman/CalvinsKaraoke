@@ -380,6 +380,18 @@
             if (body.autotune !== undefined) {
                 body.autotune = clamp(body.autotune, 0, 2);
             }
+            for (const key of ['hpf', 'compressor', 'deesser', 'gate', 'doubler', 'harmony']) {
+                if (body[key] !== undefined) {
+                    body[key] = clamp(body[key], 0, 1);
+                }
+            }
+            if (body.radio !== undefined) {
+                body.radio = !!body.radio;
+            }
+            if (body.voiceFx !== undefined) {
+                const mode = String(body.voiceFx || 'none').toLowerCase();
+                body.voiceFx = ['none', 'chipmunk', 'monster', 'robot'].includes(mode) ? mode : 'none';
+            }
             return sendCommand('set_mic', body);
         }
 
