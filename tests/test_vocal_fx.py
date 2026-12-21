@@ -226,8 +226,130 @@ class TestVocalEffects(unittest.TestCase):
                 engine._process_block(indata, outdata, 128)
                 self.assertTrue(np.all(np.isfinite(outdata)))
                 self.assertGreater(float(np.max(np.abs(outdata))), 0.0)
+
+                # Verify all new vocal FX parameters are accepted, clamped, and mirrored to engine
+                status, snap = _http_post_json(
+                    f"{server.base_url}/api/command",
+                    {
+                        "command": "set_mic",
+                        "hpf": 0.4,
+                        "compressor": 1.3,  # clamp to 1.0
+                        "deesser": 0.6,
+                        "gate": -0.5,  # clamp to 0.0
+                        "doubler": 0.5,
+                        "harmony": 0.55,
+                        "radio": True,
+                        "voiceFx": "robot",
+                    },
+                )
+                self.assertEqual(status, 200)
+                self.assertAlmostEqual(snap["micHpf"], 0.4, places=4)
+                self.assertAlmostEqual(snap["micCompressor"], 1.0, places=4)
+                self.assertAlmostEqual(snap["micDeesser"], 0.6, places=4)
+                self.assertAlmostEqual(snap["micGate"], 0.0, places=4)
+                self.assertAlmostEqual(snap["micDoubler"], 0.5, places=4)
+                self.assertAlmostEqual(snap["micHarmony"], 0.55, places=4)
+                self.assertTrue(snap["micRadio"])
+                self.assertEqual(snap["micVoiceFx"], "robot")
+                self.assertEqual(engine._target_mic_voice_fx, "robot")
+                self.assertTrue(engine._target_mic_radio)
+
+                # Unknown voiceFx normalizes to "none"
+                status, snap = _http_post_json(
+                    f"{server.base_url}/api/command",
+                    {"command": "set_mic", "voiceFx": "alien_nonsense"},
+                )
+                self.assertEqual(status, 200)
+                self.assertEqual(snap["micVoiceFx"], "none")
             finally:
                 server.shutdown_and_close()
+
+    def test_hpf_attenuates_low_rumble(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        n_blocks = 40
+        t = np.arange(block * n_blocks, dtype=np.float32) / sr
+        rumble = (np.sin(2.0 * np.pi * 40.0 * t) * 0.5).astype(np.float32)
+        voice = (np.sin(2.0 * np.pi * 500.0 * t) * 0.5).astype(np.float32)
+
+        out_low = np.concatenate([fx.process(rumble[i * block : (i + 1) * block], hpf=0.6) for i in range(n_blocks)])
+        fx.reset()
+        out_mid = np.concatenate([fx.process(voice[i * block : (i + 1) * block], hpf=0.6) for i in range(n_blocks)])
+
+        rms_low = float(np.sqrt(np.mean(out_low[-1024:] ** 2)))
+        rms_mid = float(np.sqrt(np.mean(out_mid[-1024:] ** 2)))
+        self.assertLess(rms_low, rms_mid * 0.25)
+
+    def test_noise_gate_mutes_low_level_hiss(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        hiss = np.full(block, 0.004, dtype=np.float32)
+        for _ in range(80):
+            y = fx.process(hiss, gate=0.9)
+        self.assertLess(float(np.max(np.abs(y))), 0.0005)
+
+    def test_compressor_limiter_prevents_clipping(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        scream = (np.sin(2.0 * np.pi * 440.0 * np.arange(block, dtype=np.float32) / sr) * 2.5).astype(np.float32)
+        for _ in range(20):
+            y = fx.process(scream, compressor=1.0)
+            self.assertTrue(np.all(np.isfinite(y)))
+            self.assertLessEqual(float(np.max(np.abs(y))), 0.9201)
+
+    def test_deesser_tames_sibilance(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        n_blocks = 30
+        t = np.arange(block * n_blocks, dtype=np.float32) / sr
+        sibilance = (np.sin(2.0 * np.pi * 6500.0 * t) * 0.6).astype(np.float32)
+        in_rms = float(np.sqrt(np.mean(sibilance[-1024:] ** 2)))
+        out = np.concatenate([fx.process(sibilance[i * block : (i + 1) * block], deesser=1.0) for i in range(n_blocks)])
+        out_rms = float(np.sqrt(np.mean(out[-1024:] ** 2)))
+        self.assertLess(out_rms, in_rms * 0.7)
+
+    def test_doubler_harmony_radio_and_voice_fx_run_clean(self) -> None:
+        sr = 48000
+        block = 128
+        t = np.arange(block, dtype=np.float32) / sr
+        sig = (np.sin(2.0 * np.pi * 300.0 * t) * 0.35).astype(np.float32)
+        for mode in ("none", "chipmunk", "monster", "robot"):
+            fx = VocalEffectsProcessor(sample_rate=sr)
+            for _ in range(12):
+                y = fx.process(sig, doubler=0.6, harmony=0.5, radio=True, voice_fx=mode)
+                self.assertEqual(y.shape, (block,))
+                self.assertTrue(np.all(np.isfinite(y)))
+
+    def test_realtime_budget_all_new_and_existing_effects(self) -> None:
+        sr = 48000
+        fx = VocalEffectsProcessor(sample_rate=sr)
+        block = 128
+        t = np.arange(block, dtype=np.float32) / sr
+        sig = (np.sin(2.0 * np.pi * 335.0 * t) * 0.35).astype(np.float32)
+
+        for _ in range(10):
+            fx.process(
+                sig,
+                reverb=0.6, echo=0.5, autotune=0.8,
+                hpf=0.4, compressor=0.7, deesser=0.6, gate=0.3,
+                doubler=0.5, harmony=0.5, radio=True, voice_fx="chipmunk",
+            )
+
+        n_iters = 200
+        start = time.perf_counter()
+        for _ in range(n_iters):
+            fx.process(
+                sig,
+                reverb=0.6, echo=0.5, autotune=0.8,
+                hpf=0.4, compressor=0.7, deesser=0.6, gate=0.3,
+                doubler=0.5, harmony=0.5, radio=True, voice_fx="chipmunk",
+            )
+        avg_ms = (time.perf_counter() - start) * 1000.0 / n_iters
+        self.assertLess(avg_ms, 2.0, f"Average full-chain DSP time {avg_ms:.3f} ms exceeds budget")
 
 
 if __name__ == "__main__":
