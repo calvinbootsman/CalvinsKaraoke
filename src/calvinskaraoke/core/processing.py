@@ -1,7 +1,5 @@
 import shutil
-import subprocess
 import sys
-import re
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -11,6 +9,7 @@ import torch
 import yt_dlp
 
 from config import DEMUX_MODEL, DEMUX_OUTPUT_ROOT
+from core.demucs_runner import run_demucs
 from core.file_utils import find_downloaded_audio, parse_lrc_file, sanitize_title
 from core.lyric_sync import (
     align_lyrics_to_vocals,
@@ -147,6 +146,7 @@ def separate_audio_into_stems(audio_path: Path, song_dir: Path, progress_cb: Opt
     demucs_base_output_dir = DEMUX_OUTPUT_ROOT.parent
     cmd = [
         sys.executable,
+        "-u",
         "-m",
         "demucs.separate",
         "--device",
@@ -164,37 +164,7 @@ def separate_audio_into_stems(audio_path: Path, song_dir: Path, progress_cb: Opt
     if progress_cb:
         progress_cb("Starting stem separation...", 0.0)
 
-    process = subprocess.Popen(cmd, stderr=subprocess.PIPE, text=True, encoding="utf-8")
-    if process.stderr:
-        expected_passes = 1
-        current_pass = 0
-        last_pct = 0.0
-
-        for line in process.stderr:
-            if progress_cb:
-                m_bag = re.search(r'bag of (\d+) models', line)
-                if m_bag:
-                    expected_passes = int(m_bag.group(1))
-
-                match = re.search(r'(\d+)%', line)
-                if match:
-                    pct = int(match.group(1)) / 100.0
-
-                    if pct < last_pct and last_pct > 0.8:
-                        current_pass += 1
-                    last_pct = pct
-
-                    actual_expected = max(expected_passes, current_pass + 1)
-                    overall_progress = min(1.0, (current_pass + pct) / actual_expected)
-
-                    progress_cb(
-                        f"Separating stems (pass {current_pass+1}/{actual_expected})... {match.group(1)}%",
-                        overall_progress
-                    )
-
-    process.wait()
-    if process.returncode != 0:
-        raise RuntimeError(f"Demucs process failed with return code {process.returncode}")
+    run_demucs(cmd, progress_cb)
 
     candidate_dirs = [
         DEMUX_OUTPUT_ROOT / audio_path.stem,
