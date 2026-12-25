@@ -521,11 +521,13 @@ def extract_aligned_lrc(lines: list[str], segments: Sequence[Any]) -> tuple[str,
 
 def load_alignment_model(model_name: str = DEFAULT_WHISPER_MODEL) -> Any:
     """Load a stable-ts Whisper model on CUDA if available, otherwise CPU."""
+    from config import WHISPER_MODEL_DIR
+
     import stable_whisper
     import torch
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    return stable_whisper.load_model(model_name, device=device)
+    return stable_whisper.load_model(model_name, device=device, download_root=str(WHISPER_MODEL_DIR))
 
 
 def detect_vocal_language(vocals_path: Path, model: Any) -> str:

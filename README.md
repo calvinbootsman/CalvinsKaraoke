@@ -57,6 +57,50 @@ On Windows PowerShell, without activating the virtual environment first:
 
 Then open **http://localhost:2000** in your browser. *(You can omit `--server.port 2000` to use Streamlit's default port `8501`. The built-in CORS media server starts automatically—you no longer need a separate `cors_server.py` terminal!)*
 
+### FFmpeg on Windows
+
+Both FFmpeg and FFprobe must be available to the running app and its Demucs child
+process. If you installed FFmpeg or changed PATH while VS Code was open, restart
+**all VS Code windows** and the app: an existing process keeps its old environment.
+The app also detects Gyan FFmpeg installations under the current user's WinGet
+packages directory when PATH is missing either tool.
+
+For other installations, set **CALVINSKARAOKE_FFMPEG_LOCATION** to the directory
+containing both executables (or to the FFmpeg executable itself) before launching
+the app. In PowerShell:
+
+    $env:CALVINSKARAOKE_FFMPEG_LOCATION = 'C:\Tools\ffmpeg\bin'
+
+An unsupported-codec error followed by “FFmpeg is not installed” means Demucs's
+native reader could not decode the source and could not launch its FFmpeg fallback.
+It does not mean the Hugging Face authentication warning caused the failure.
+
+### Persistent model storage
+
+Models are downloaded on first use and reused across restarts. By default, new
+downloads go under the repository's ignored [data/models](data/models/) directory:
+
+- Hugging Face/Demucs models: [data/models/huggingface](data/models/huggingface/).
+- PyTorch Hub models used by older Demucs versions: [data/models/torch](data/models/torch/).
+- Whisper lyric-alignment models: [data/models/whisper](data/models/whisper/).
+
+To share a cache between checkouts or store models on another disk, set
+**CALVINSKARAOKE_MODEL_DIR** before starting the app. In PowerShell:
+
+    $env:CALVINSKARAOKE_MODEL_DIR = 'D:\KaraokeModels'
+
+Existing **HF_HOME**, **HF_HUB_CACHE**, and **TORCH_HOME** settings are respected.
+The app does not move previously downloaded models: keep those settings pointed
+at your existing caches to reuse them, or allow a first download into the new
+location. Whisper now uses the configured model directory; its previous cache
+is not migrated automatically. Model caching is not a guarantee of fully offline
+operation: libraries may still check the Hub for metadata or updates.
+
+The **HF_TOKEN** warning is optional for public models. You can set a Hugging Face
+read token in your environment for higher download rate limits; never put tokens
+in source code or commit them. Set environment variables before launching the app
+and restart it after changing them.
+
 > **VS Code tip:** `.vscode/launch.json` runs the currently open file with Streamlit on port `2000`. Open `src/calvinskaraoke/app.py` before launching the **Python:Streamlit** debug configuration.
 
 ---

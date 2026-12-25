@@ -5,11 +5,14 @@ import re
 import subprocess
 from typing import Callable, Optional
 
+from core.runtime import configure_ffmpeg
+
 
 def run_demucs(
     command: list[str],
     progress_cb: Optional[Callable[[str, Optional[float]], None]] = None,
 ) -> None:
+    configure_ffmpeg()
     # Demucs uses stdout for model information and stderr for tqdm/tracebacks.
     # Drain them together so neither pipe can fill and block the subprocess.
     output_tail: deque[str] = deque(maxlen=40)
@@ -52,7 +55,14 @@ def run_demucs(
 
     if returncode != 0:
         details = "\n".join(output_tail)[-8000:] or "Demucs produced no diagnostic output."
+        hint = ""
+        if "FFmpeg is not installed" in details:
+            hint = (
+                "\nRestart VS Code/the app after changing PATH, or set "
+                "CALVINSKARAOKE_FFMPEG_LOCATION to the directory containing "
+                "both FFmpeg and FFprobe."
+            )
         raise RuntimeError(
             f"Demucs process failed with return code {returncode}.\n"
-            f"Demucs output (last messages):\n{details}"
+            f"Demucs output (last messages):\n{details}{hint}"
         )

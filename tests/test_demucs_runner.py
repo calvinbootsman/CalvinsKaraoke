@@ -28,6 +28,10 @@ class TestDemucsRunner(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no diagnostic output"):
             self.run_script("raise SystemExit(2)")
 
+    def test_missing_ffmpeg_includes_configuration_hint(self):
+        with self.assertRaisesRegex(RuntimeError, "CALVINSKARAOKE_FFMPEG_LOCATION"):
+            self.run_script("print('FFmpeg is not installed.'); raise SystemExit(1)")
+
     def test_invalid_utf8_does_not_hide_original_error(self):
         with self.assertRaises(RuntimeError) as caught:
             self.run_script(
