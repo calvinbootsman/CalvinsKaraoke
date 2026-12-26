@@ -90,6 +90,9 @@ def run_worker(port: int, authkey_hex: str, music_dir_str: str) -> int:
         while not stop_event.is_set():
             now = time.monotonic()
 
+            if engine._check_stream_health(now):
+                _send({"type": "status", "status": _status_payload(engine)})
+
             if engine._has_input and (now - last_mic_send) >= 0.06:
                 last_mic_send = now
                 win = engine._read_latest_mic_window(_PITCH_WINDOW)
@@ -152,7 +155,7 @@ def run_worker(port: int, authkey_hex: str, music_dir_str: str) -> int:
             elif mtype == "start":
                 snapshot = msg.get("snapshot")
                 if isinstance(snapshot, dict):
-                    engine._prefer_exclusive = bool(snapshot.get("micExclusive", sys.platform == "win32"))
+                    engine._prefer_exclusive = bool(snapshot.get("micExclusive", False))
                     engine._input_device = snapshot.get("micInputDevice")
                     engine._output_device = snapshot.get("micOutputDevice")
                     engine._mic_enabled = bool(snapshot.get("micEnabled", False))
@@ -192,21 +195,16 @@ def run_worker(port: int, authkey_hex: str, music_dir_str: str) -> int:
                 in_dev = msg["input_device"] if "input_device" in msg else _UNSET
                 out_dev = msg["output_device"] if "output_device" in msg else _UNSET
                 excl = msg.get("exclusive") if "exclusive" in msg else None
-                prev_sr = engine._sample_rate
-                preserved_pos = engine.get_position() or engine._desired_seek_seconds
-                if in_dev is not _UNSET:
-                    engine._input_device = None if in_dev is None else int(in_dev)
-                if out_dev is not _UNSET:
-                    engine._output_device = None if out_dev is None else int(out_dev)
-                if excl is not None:
-                    engine._prefer_exclusive = bool(excl)
                 with engine._stream_lock:
-                    opened = engine._open_stream_locked() if engine._sd is not None else False
+                    if in_dev is not _UNSET:
+                        engine._input_device = None if in_dev is None else int(in_dev)
+                    if out_dev is not _UNSET:
+                        engine._output_device = None if out_dev is None else int(out_dev)
+                    if excl is not None:
+                        engine._prefer_exclusive = bool(excl)
+                    engine._reset_buffer_recovery_locked()
+                    opened = engine._reopen_stream_locked() if engine._sd is not None else False
                 if opened:
-                    if engine._desired_song_id and engine._sample_rate != prev_sr:
-                        engine._desired_seek_seconds = preserved_pos
-                        engine._loaded_sample_rate = 0
-                        engine._load_event.set()
                     if engine._loader_thread is None or not engine._loader_thread.is_alive():
                         engine._closed.clear()
                         engine._loader_thread = threading.Thread(target=engine._loader_loop, daemon=True)

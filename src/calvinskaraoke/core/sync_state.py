@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import queue
-import sys
 import threading
 import time
 from typing import Any, Callable
@@ -70,7 +69,7 @@ class PlaybackSyncState:
         self.mic_harmony: float = 0.0
         self.mic_radio: bool = False
         self.mic_voice_fx: str = "none"
-        self.mic_exclusive: bool = sys.platform == "win32"
+        self.mic_exclusive: bool = False
         self.mic_input_device: int | None = None
         self.mic_output_device: int | None = None
         self.audio_backend: str = "Browser"

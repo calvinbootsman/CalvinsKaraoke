@@ -24,10 +24,15 @@ if sys.platform.startswith("linux"):
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 _SQRT_HALF = np.float32(0.70710678)
 _MIC_RING_SIZE = 4096
-_BRIDGE_RING_SIZE = 8192
+_BRIDGE_RING_SIZE = 32768
 _PITCH_WINDOW = 2048
 _MIC_HP_B = np.array([1.0, -1.0], dtype=np.float32)
 _MIC_HP_A = np.array([1.0, -0.995], dtype=np.float32)
+_WASAPI_SHARED_BLOCKS = (512, 1024, 2048)
+_HEALTH_CHECK_INTERVAL = 1.0
+_HEALTH_STARTUP_GRACE = 2.0
+_HEALTH_DROPOUT_THRESHOLD = 3
+_HEALTH_BAD_WINDOWS = 2
 
 
 def _try_import_sounddevice() -> Any | None:
@@ -349,7 +354,7 @@ class _MicBridgeRing:
         self._avg_avail = 0.99 * self._avg_avail + 0.01 * float(avail)
 
         # Overflow guard for extreme clock drift or scheduling stalls
-        max_buffered = max(self._target_fill * 3, 1024)
+        max_buffered = min(self._cap, max(self._target_fill * 3, 1024))
         if avail > max_buffered:
             self.overflows += 1
             r = w - self._target_fill
@@ -364,8 +369,8 @@ class _MicBridgeRing:
                 tail = self._read_raw(r, avail)
                 out[:avail] = tail * np.linspace(1.0, 0.0, avail, dtype=np.float32)
             self._read_idx = w
-            if avail == 0:
-                self._primed = False
+            # Refill the cushion after ANY starvation, not just an empty read.
+            self._primed = False
             return out
 
         # Click-free EMA drift servo: add/drop at most 1 sample per block outside deadband
@@ -470,7 +475,13 @@ class NativeAudioEngine:
         self._mic_enabled: bool = False
         self._input_device: int | None = None
         self._output_device: int | None = None
-        self._prefer_exclusive: bool = sys.platform == "win32"
+        self._prefer_exclusive: bool = False
+        self._wasapi_buffer_level: int = 0
+        self._wasapi_force_shared: bool = False
+        self._health_next_check: float = 0.0
+        self._health_counts: tuple[int, ...] | None = None
+        self._health_bad_windows: int = 0
+        self._health_recovery_exhausted: bool = False
 
         # Real-time DSP state (mutated only in callback except atomic _track / _pending_seek_frame)
         self._track: _LoadedTrack | None = None
@@ -641,8 +652,9 @@ class NativeAudioEngine:
         try:
             listener = Listener(("127.0.0.1", 0), authkey=authkey)
             port = listener.address[1]
-            # Set short accept timeout so parent never hangs if worker fails to start
-            listener._listener._socket.settimeout(5.0)
+            # NumPy/SciPy imports can take several seconds on Windows. Keep a
+            # bound without needlessly falling back to the GIL-contended parent.
+            listener._listener._socket.settimeout(15.0)
             proc = subprocess.Popen(
                 [
                     sys.executable,
@@ -675,6 +687,7 @@ class NativeAudioEngine:
             if proc is not None:
                 try:
                     proc.terminate()
+                    proc.wait(timeout=1.0)
                 except Exception:
                     pass
             if listener is not None:
@@ -795,7 +808,7 @@ class NativeAudioEngine:
             self._sd = _try_import_sounddevice()
 
         snapshot = self.sync_state.get_snapshot()
-        self._prefer_exclusive = bool(snapshot.get("micExclusive", sys.platform == "win32"))
+        self._prefer_exclusive = bool(snapshot.get("micExclusive", False))
         self._input_device = snapshot.get("micInputDevice")
         self._output_device = snapshot.get("micOutputDevice")
         self._mic_enabled = bool(snapshot.get("micEnabled", False))
@@ -911,6 +924,9 @@ class NativeAudioEngine:
         self._bridge_ring.reset()
         self._mic_hp_zi = np.zeros(1, dtype=np.float32)
         self._vocal_fx.reset()
+        self._in_xruns = 0
+        self._out_xruns = 0
+        self._has_input = False
 
     def _resolve_device_id(
         self,
@@ -986,6 +1002,12 @@ class NativeAudioEngine:
         self._exclusive_active = exclusive_active
         self._backend_label = _hostapi_short_label(api_name, exclusive=exclusive_active)
         self._last_error = error_note
+        self._health_next_check = time.monotonic() + _HEALTH_STARTUP_GRACE
+        self._health_counts = None
+        self._health_bad_windows = 0
+        self._health_recovery_exhausted = False
+        if api_name == "Windows WASAPI" and not exclusive_active:
+            self._wasapi_buffer_level = _WASAPI_SHARED_BLOCKS.index(blocksize)
 
         raw_lat = getattr(stream, "latency", None)
         if isinstance(raw_lat, (tuple, list)) and len(raw_lat) >= 2:
@@ -995,7 +1017,7 @@ class NativeAudioEngine:
         else:
             self._latency_ms = round((blocksize * (2 if has_input else 1) / float(samplerate)) * 1000.0, 1)
 
-    def _open_stream_locked(self) -> bool:
+    def _open_stream_locked(self, *, preferred_rate: int | None = None) -> bool:
         self._close_stream_locked()
         sd = self._sd
         if sd is None:
@@ -1048,8 +1070,10 @@ class NativeAudioEngine:
         fallback_note: str | None = None
 
         if is_wasapi:
-            wasapi_rates = _unique_rates([out_sr, 48000, 44100])
-            if self._prefer_exclusive and in_dev is not None and in_ch_options:
+            wasapi_rates = _unique_rates([preferred_rate or out_sr, out_sr, 48000, 44100])
+            try_exclusive = self._prefer_exclusive and not self._wasapi_force_shared
+            shared_blocks = _WASAPI_SHARED_BLOCKS[self._wasapi_buffer_level:]
+            if try_exclusive and in_dev is not None and in_ch_options:
                 extra_excl = self._build_wasapi_settings(exclusive=True)
                 for sr in wasapi_rates:
                     for bs in (128, 64):
@@ -1058,15 +1082,17 @@ class NativeAudioEngine:
             if in_dev is not None and in_ch_options:
                 extra_shared = self._build_wasapi_settings(exclusive=False, auto_convert=True)
                 for sr in wasapi_rates:
-                    for bs in (128, 64):
-                        attempts.append(("split", False, True, sr, bs, in_ch_options[0], extra_shared))
-            if self._prefer_exclusive:
+                    for bs in shared_blocks:
+                        for in_ch in in_ch_options:
+                            attempts.append(("split", False, True, sr, bs, in_ch, extra_shared))
+            if try_exclusive:
                 extra_excl = self._build_wasapi_settings(exclusive=True)
                 for sr in wasapi_rates:
                     attempts.append(("output", True, False, sr, 128, None, extra_excl))
             extra_shared = self._build_wasapi_settings(exclusive=False, auto_convert=True)
             for sr in wasapi_rates:
-                attempts.append(("output", False, True, sr, 128, None, extra_shared))
+                for bs in shared_blocks:
+                    attempts.append(("output", False, True, sr, bs, None, extra_shared))
         else:
             rates = _unique_rates([48000, out_sr, 44100])
             if in_dev is not None and in_ch_options:
@@ -1080,18 +1106,22 @@ class NativeAudioEngine:
         for kind, exclusive, _auto_conv, sr, bs, in_ch, extra in attempts:
             try:
                 if kind == "split" and in_dev is not None and in_ch is not None:
-                    target_fill = max(bs * 4, 448)
+                    # Shared-mode devices often deliver input in batches larger than
+                    # a callback block. Leave room for both batching and scheduling jitter.
+                    target_fill = max(bs * 4, 448) if exclusive else max(bs * 3, int(sr * 0.02))
+                    target_fill = min(target_fill, _BRIDGE_RING_SIZE // 2)
                     self._bridge_ring.reset(target_fill=target_fill)
                     self._mic_hp_zi = np.zeros(1, dtype=np.float32)
                     self._in_xruns = 0
                     self._out_xruns = 0
+                    latency = "low" if exclusive else max(0.02, bs * 2 / float(sr))
                     in_kwargs: dict[str, Any] = {
                         "samplerate": sr,
                         "blocksize": bs,
                         "device": in_dev,
                         "channels": in_ch,
                         "dtype": "float32",
-                        "latency": "low",
+                        "latency": latency,
                         "callback": self._input_only_callback,
                     }
                     out_kwargs: dict[str, Any] = {
@@ -1100,7 +1130,7 @@ class NativeAudioEngine:
                         "device": out_dev,
                         "channels": out_ch,
                         "dtype": "float32",
-                        "latency": "low",
+                        "latency": latency,
                         "callback": self._split_output_callback,
                     }
                     if extra is not None:
@@ -1126,7 +1156,7 @@ class NativeAudioEngine:
                                     pass
                         raise
 
-                    if is_wasapi and self._prefer_exclusive and not exclusive:
+                    if is_wasapi and try_exclusive and not exclusive:
                         fallback_note = "Exclusive mode unavailable; fell back to WASAPI Shared."
                     self._input_stream = in_stream
                     self._record_opened_stream(
@@ -1175,13 +1205,14 @@ class NativeAudioEngine:
                     )
                     return True
                 else:
+                    latency = max(0.02, bs * 2 / float(sr)) if is_wasapi and not exclusive else "low"
                     kwargs = {
                         "samplerate": sr,
                         "blocksize": bs,
                         "device": out_dev,
                         "channels": out_ch,
                         "dtype": "float32",
-                        "latency": "low",
+                        "latency": latency,
                         "callback": self._output_callback,
                     }
                     if extra is not None:
@@ -1209,6 +1240,84 @@ class NativeAudioEngine:
 
         self._last_error = errors[0] if errors else "Failed to open audio stream."
         return False
+
+    def _reset_buffer_recovery_locked(self) -> None:
+        """An explicit device/mode change allows trying the requested mode again."""
+        self._wasapi_buffer_level = 0
+        self._wasapi_force_shared = False
+
+    def _reopen_stream_locked(self, *, preserve_rate: bool = False) -> bool:
+        previous_rate = self._sample_rate
+        position = self.get_position()
+        if self._pending_seek_frame is not None:
+            position = self._pending_seek_frame / float(previous_rate)
+        if position is None:
+            position = self._desired_seek_seconds
+        opened = self._open_stream_locked(preferred_rate=previous_rate if preserve_rate else None)
+        if opened and self._desired_song_id and self._sample_rate != previous_rate:
+            # Never play old-rate samples through the new stream while stems reload.
+            self._track = None
+            self._pending_seek_frame = None
+            self._desired_seek_seconds = position
+            self._loaded_sample_rate = 0
+            self._load_event.set()
+        return opened
+
+    def _check_stream_health(self, now: float) -> bool:
+        """Recover sustained WASAPI dropouts off the audio thread; return status changed.
+
+        Ignore startup transients and isolated glitches. Escalation is one-way until
+        an explicit reconfiguration, so a struggling device cannot cause a restart loop.
+        Called by both the in-process and subprocess telemetry loops.
+        """
+        if now < self._health_next_check:
+            return False
+        with self._stream_lock:
+            if (
+                self._closed.is_set() or self._stream is None
+                or self._hostapi_name != "Windows WASAPI"
+                or self._health_recovery_exhausted or now < self._health_next_check
+            ):
+                return False
+            self._health_next_check = now + _HEALTH_CHECK_INTERVAL
+            counts = (self._in_xruns, self._out_xruns,
+                      self._bridge_ring.underflows, self._bridge_ring.overflows)
+            previous = self._health_counts
+            self._health_counts = counts
+            if previous is None:
+                return False
+            dropouts = sum(max(0, current - old) for current, old in zip(counts, previous))
+            if dropouts < _HEALTH_DROPOUT_THRESHOLD:
+                self._health_bad_windows = 0
+                return False
+            self._health_bad_windows += 1
+            if self._health_bad_windows < _HEALTH_BAD_WINDOWS:
+                return False
+
+            if self._exclusive_active:
+                self._wasapi_force_shared = True
+            elif self._wasapi_buffer_level < len(_WASAPI_SHARED_BLOCKS) - 1:
+                self._wasapi_buffer_level += 1
+                self._wasapi_force_shared = True
+            else:
+                self._health_recovery_exhausted = True
+                self._last_error = (
+                    "Audio dropouts persist at the safest buffer setting. "
+                    "Try another input/output device or close other audio-heavy applications."
+                )
+                return True
+
+            if self._reopen_stream_locked(preserve_rate=True):
+                stream_note = self._last_error
+                self._last_error = (
+                    "Audio dropouts detected; switched to WASAPI Shared with "
+                    f"{self._blocksize}-sample buffers (increased latency for stability)."
+                )
+                if stream_note:
+                    self._last_error += f" {stream_note}"
+            else:
+                self._last_error = f"Audio dropout recovery failed: {self._last_error}"
+            return True
 
     def reconfigure(
         self,
@@ -1240,31 +1349,22 @@ class NativeAudioEngine:
                 )
             return self.sync_state.get_snapshot()
 
-        if input_device is not _UNSET:
-            self._input_device = None if input_device is None else int(input_device)
-        if output_device is not _UNSET:
-            self._output_device = None if output_device is None else int(output_device)
-        if exclusive is not None:
-            self._prefer_exclusive = bool(exclusive)
-
-        preserved_pos = self.get_position()
-        if preserved_pos is None:
-            preserved_pos = self._desired_seek_seconds
-
-        prev_sr = self._sample_rate
         with self._stream_lock:
+            if input_device is not _UNSET:
+                self._input_device = None if input_device is None else int(input_device)
+            if output_device is not _UNSET:
+                self._output_device = None if output_device is None else int(output_device)
+            if exclusive is not None:
+                self._prefer_exclusive = bool(exclusive)
+            self._reset_buffer_recovery_locked()
             if self._sd is None:
                 self._publish_status()
                 return self.sync_state.get_snapshot()
-            opened = self._open_stream_locked()
+            opened = self._reopen_stream_locked()
             self._publish_status()
 
         if opened:
-            if self._desired_song_id and self._sample_rate != prev_sr:
-                self._desired_seek_seconds = preserved_pos
-                self._loaded_sample_rate = 0
-                self._load_event.set()
-            elif self._loader_thread is None:
+            if self._loader_thread is None:
                 self._closed.clear()
                 self._loader_thread = threading.Thread(target=self._loader_loop, daemon=True)
                 self._loader_thread.start()
@@ -1584,6 +1684,9 @@ class NativeAudioEngine:
         last_time_report = 0.0
         while not self._closed.is_set():
             now = time.monotonic()
+
+            if self._check_stream_health(now):
+                self._publish_status()
 
             if self._has_input:
                 window = self._read_latest_mic_window(_PITCH_WINDOW)

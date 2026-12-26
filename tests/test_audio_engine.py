@@ -53,12 +53,16 @@ class _FakeWasapiSettings:
 class _FakeSoundDevice:
     WasapiSettings = _FakeWasapiSettings
 
-    def __init__(self, hostapis, devices, fail_exclusive=False, fail_duplex=False):
+    def __init__(self, hostapis, devices, fail_exclusive=False, fail_duplex=False,
+                 rejected_blocks=(), reject_mono=False):
         self._hostapis = hostapis
         self._devices = devices
         self._fail_exclusive = fail_exclusive
         self._fail_duplex = fail_duplex
+        self._rejected_blocks = rejected_blocks
+        self._reject_mono = reject_mono
         self.open_attempts = []
+        self.requests = []
 
     def query_hostapis(self):
         return self._hostapis
@@ -67,6 +71,7 @@ class _FakeSoundDevice:
         return self._devices
 
     def Stream(self, **kwargs):
+        self.requests.append(("duplex", dict(kwargs)))
         extra = kwargs.get("extra_settings")
         excl = bool(getattr(extra, "exclusive", False))
         self.open_attempts.append(("duplex", excl, kwargs.get("samplerate"), kwargs.get("blocksize")))
@@ -78,6 +83,7 @@ class _FakeSoundDevice:
         return _FakeStream(latency=(0.003, 0.004) if excl else (0.010, 0.012), **kwargs)
 
     def InputStream(self, **kwargs):
+        self.requests.append(("input", dict(kwargs)))
         extra = kwargs.get("extra_settings")
         excl = bool(getattr(extra, "exclusive", False))
         self.open_attempts.append(("input", excl, kwargs.get("samplerate"), kwargs.get("blocksize")))
@@ -85,15 +91,22 @@ class _FakeSoundDevice:
             raise RuntimeError("input failed")
         if excl and self._fail_exclusive:
             raise RuntimeError("exclusive input rejected")
+        if kwargs.get("blocksize") in self._rejected_blocks:
+            raise RuntimeError("buffer size rejected")
+        if self._reject_mono and kwargs.get("channels") == 1:
+            raise RuntimeError("device requires stereo input")
         kwargs.pop("latency", None)
         return _FakeStream(latency=0.003 if excl else 0.010, **kwargs)
 
     def OutputStream(self, **kwargs):
+        self.requests.append(("output", dict(kwargs)))
         extra = kwargs.get("extra_settings")
         excl = bool(getattr(extra, "exclusive", False))
         self.open_attempts.append(("output", excl, kwargs.get("samplerate"), kwargs.get("blocksize")))
         if excl and self._fail_exclusive:
             raise RuntimeError("exclusive output rejected")
+        if kwargs.get("blocksize") in self._rejected_blocks:
+            raise RuntimeError("buffer size rejected")
         kwargs.pop("latency", None)
         return _FakeStream(latency=0.004 if excl else 0.012, **kwargs)
 
@@ -212,10 +225,15 @@ class TestNativeAudioEngine(unittest.TestCase):
         self.assertAlmostEqual(float(uf_out[0]), 1.0, places=4)
         self.assertAlmostEqual(float(uf_out[15]), 0.0, places=4)
         np.testing.assert_allclose(uf_out[16:], 0.0, atol=1e-6)
-        # Full underflow (avail == 0) resets _primed to False
-        _ = ring.pop(64)
-        self.assertEqual(ring.underflows, 2)
+        # Even a partial underflow re-primes, so small batches do not keep stuttering.
         self.assertFalse(ring._primed)
+        ring.push(np.ones(64, dtype=np.float32))
+        _ = ring.pop(64)
+        self.assertEqual(ring.underflows, 1)
+        self.assertFalse(ring._primed)
+        ring.push(np.ones(64, dtype=np.float32))
+        np.testing.assert_allclose(ring.pop(64), 1.0, atol=1e-6)
+        self.assertTrue(ring._primed)
 
         # Overflow guard clamps extreme excess back to target_fill
         ring = _MicBridgeRing(capacity=4096, target_fill=128)
@@ -323,7 +341,290 @@ class TestNativeAudioEngine(unittest.TestCase):
             self.assertEqual(snap_fb["audioBackend"], "WASAPI Shared")
             self.assertFalse(snap_fb["audioExclusiveActive"])
             self.assertIn("Exclusive mode unavailable", snap_fb["audioError"])
+            self.assertEqual(eng_fb._blocksize, 512)
             eng_fb.close()
+
+    def _open_windows_engine(self, *, exclusive=False, rejected_blocks=(), reject_mono=False):
+        self.enterContext(mock.patch.object(sys, "platform", "win32"))
+        hostapis = [{"name": "Windows WASAPI", "default_input_device": 0, "default_output_device": 1}]
+        devices = [
+            {"name": "USB Mic", "hostapi": 0, "max_input_channels": 2,
+             "max_output_channels": 0, "default_samplerate": 48000.0},
+            {"name": "Headphones", "hostapi": 0, "max_input_channels": 0,
+             "max_output_channels": 2, "default_samplerate": 48000.0},
+        ]
+        fake = _FakeSoundDevice(hostapis, devices, rejected_blocks=rejected_blocks, reject_mono=reject_mono)
+        engine = NativeAudioEngine(music_dir=self.music_dir, sync_state=self.sync_state, sd_module=fake)
+        engine._prefer_exclusive = exclusive
+        with mock.patch("core.audio_engine.time.monotonic", return_value=0.0):
+            self.assertTrue(engine._open_stream_locked())
+        self.addCleanup(engine.close)
+        return engine, fake
+
+    def _check_health_at(self, engine, now):
+        with mock.patch("core.audio_engine.time.monotonic", return_value=now):
+            return engine._check_stream_health(now)
+
+    def _trigger_dropouts(self, engine, start):
+        # Baseline after startup grace, then two consecutive bad observation windows.
+        self.assertFalse(self._check_health_at(engine, start))
+        engine._in_xruns += 4
+        self.assertFalse(self._check_health_at(engine, start + 1.0))
+        engine._in_xruns += 4
+        return self._check_health_at(engine, start + 2.0)
+
+    def test_windows_defaults_to_stable_shared_buffers(self) -> None:
+        engine, fake = self._open_windows_engine()
+        self.assertFalse(self.sync_state.get_snapshot()["micExclusive"])
+        self.assertFalse(engine._exclusive_active)
+        self.assertEqual(engine._blocksize, 512)
+        self.assertGreaterEqual(engine._bridge_ring._target_fill, 1536)
+        self.assertAlmostEqual(engine._latency_ms, 54.0, places=1)
+        self.assertTrue(all(not attempt[1] for attempt in fake.open_attempts))
+        for _, kwargs in fake.requests:
+            self.assertEqual(kwargs["blocksize"], 512)
+            self.assertGreaterEqual(kwargs["latency"], 0.02)
+            self.assertTrue(kwargs["extra_settings"].auto_convert)
+
+    def test_windows_shared_open_falls_back_to_larger_buffer_and_stereo(self) -> None:
+        engine, _ = self._open_windows_engine(rejected_blocks=(512,), reject_mono=True)
+        self.assertTrue(engine._has_input)
+        self.assertEqual(engine._blocksize, 1024)
+        self.assertEqual(engine._wasapi_buffer_level, 1)
+        self.assertEqual(engine._input_stream.kwargs["channels"], 2)
+
+    def test_windows_health_ignores_startup_and_isolated_glitches(self) -> None:
+        engine, fake = self._open_windows_engine()
+        engine._in_xruns = 100
+        self.assertFalse(self._check_health_at(engine, 1.0))
+        self.assertFalse(self._check_health_at(engine, 2.0))
+        attempts = len(fake.open_attempts)
+        for now, count in ((3, 104), (4, 104), (5, 108), (6, 108), (7, 109)):
+            engine._in_xruns = count
+            self.assertFalse(self._check_health_at(engine, float(now)))
+        self.assertEqual(len(fake.open_attempts), attempts)
+
+    def test_windows_sustained_dropouts_increase_buffers_without_restart_loop(self) -> None:
+        engine, fake = self._open_windows_engine()
+        first_in, first_out = engine._input_stream, engine._stream
+        engine._playhead = 12345
+        engine._mic_enabled = True
+        engine._target_mic_vol = 0.8
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertTrue(first_in.closed)
+        self.assertTrue(first_out.closed)
+        self.assertEqual(engine._blocksize, 1024)
+        self.assertEqual(engine._playhead, 12345)
+        self.assertTrue(engine._mic_enabled)
+        self.assertEqual(engine._target_mic_vol, 0.8)
+        self.assertEqual(engine.get_health()["inXruns"], 0)
+        engine._publish_status()
+        snapshot = self.sync_state.get_snapshot()
+        self.assertEqual(snapshot["audioBackend"], "WASAPI Shared")
+        self.assertIn("1024-sample", snapshot["audioError"])
+        self.assertTrue(self._trigger_dropouts(engine, 6.0))
+        self.assertEqual(engine._blocksize, 2048)
+        attempts = len(fake.open_attempts)
+        self.assertTrue(self._trigger_dropouts(engine, 10.0))
+        self.assertIn("safest buffer", engine._last_error)
+        for now in range(13, 20):
+            engine._in_xruns += 10
+            self.assertFalse(self._check_health_at(engine, float(now)))
+        self.assertEqual(len(fake.open_attempts), attempts)
+
+    def test_windows_exclusive_dropouts_fall_back_to_shared(self) -> None:
+        engine, _ = self._open_windows_engine(exclusive=True)
+        self.assertTrue(engine._exclusive_active)
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertFalse(engine._exclusive_active)
+        self.assertTrue(engine._prefer_exclusive)  # Preserve the user's requested setting.
+        self.assertEqual(engine._blocksize, 512)
+        self.assertTrue(engine._wasapi_force_shared)
+
+    def test_windows_bridge_underflows_also_trigger_recovery(self) -> None:
+        engine, _ = self._open_windows_engine()
+        self.assertFalse(self._check_health_at(engine, 2.0))
+        engine._bridge_ring.underflows = 4
+        self.assertFalse(self._check_health_at(engine, 3.0))
+        engine._bridge_ring.underflows = 8
+        self.assertTrue(self._check_health_at(engine, 4.0))
+        self.assertEqual(engine._blocksize, 1024)
+
+    def test_shared_bridge_handles_batched_capture_without_dropouts(self) -> None:
+        engine, _ = self._open_windows_engine()
+        ring = engine._bridge_ring
+        sr = 48000
+        tone = (0.2 * np.sin(2.0 * np.pi * 440.0 * np.arange(sr + 960) / sr)).astype(np.float32)
+        events = [(t, 0) for t in range(0, sr, 960)]
+        events += [(t, 1) for t in range(0, sr, 512)]
+        heard = []
+        for t, kind in sorted(events):
+            if kind == 0:
+                ring.push(tone[t:t + 960])
+            else:
+                out = ring.pop(512)
+                if ring._primed:
+                    heard.append(out)
+        self.assertGreater(len(heard), 80)
+        self.assertEqual(ring.underflows, 0)
+        self.assertEqual(ring.overflows, 0)
+        _, frequency, _ = detect_pitch_hz(np.concatenate(heard)[-2048:], sr)
+        self.assertAlmostEqual(frequency, 440.0, delta=3.0)
+
+    def test_windows_recovery_preserves_playing_track_and_pending_seek(self) -> None:
+        engine, _ = self._open_windows_engine()
+        track = _LoadedTrack(
+            song_id="Song A", song_version=1, sample_rate=48000,
+            instrumental=np.zeros((48000, 2), dtype=np.float32), vocals=None,
+            length=48000, duration=1.0,
+        )
+        engine._track = track
+        engine._desired_song_id = "Song A"
+        engine._desired_song_version = 1
+        engine._playing = True
+        engine._playhead = 12000
+        engine._pending_seek_frame = 24000
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertIs(engine._track, track)
+        self.assertEqual(engine.get_position(), 0.25)
+        self.assertEqual(engine._pending_seek_frame, 24000)
+        self.assertTrue(engine._playing)
+
+    def test_windows_recovery_reloads_stems_if_sample_rate_must_change(self) -> None:
+        engine, fake = self._open_windows_engine()
+        engine._track = _LoadedTrack(
+            song_id="Song A", song_version=1, sample_rate=48000,
+            instrumental=np.zeros((48000, 2), dtype=np.float32), vocals=None,
+            length=48000, duration=1.0,
+        )
+        engine._desired_song_id = "Song A"
+        engine._desired_song_version = 1
+        engine._playing = True
+        engine._playhead = 12000
+        engine._pending_seek_frame = 24000
+        original_input = fake.InputStream
+
+        def input_at_new_rate(**kwargs):
+            if kwargs["samplerate"] == 48000:
+                raise RuntimeError("old sample rate no longer available")
+            return original_input(**kwargs)
+
+        with mock.patch.object(fake, "InputStream", side_effect=input_at_new_rate):
+            self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertEqual(engine._sample_rate, 44100)
+        self.assertIsNone(engine._track)
+        self.assertEqual(engine._desired_seek_seconds, 0.5)
+        self.assertEqual(engine._loaded_sample_rate, 0)
+        self.assertTrue(engine._load_event.is_set())
+        self.assertTrue(engine._playing)
+
+    def test_windows_recovery_retains_output_only_warning(self) -> None:
+        engine, fake = self._open_windows_engine()
+        fake._fail_duplex = True
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertIsNotNone(engine._stream)
+        self.assertFalse(engine._has_input)
+        self.assertIn("output-only", engine._last_error)
+
+    def test_non_wasapi_streams_do_not_use_windows_recovery(self) -> None:
+        engine, fake = self._open_windows_engine()
+        engine._hostapi_name = "JACK Audio Connection Kit"
+        attempts = len(fake.open_attempts)
+        for now in (2.0, 3.0, 4.0, 5.0):
+            engine._out_xruns += 10
+            self.assertFalse(self._check_health_at(engine, now))
+        self.assertEqual(len(fake.open_attempts), attempts)
+
+    def test_worker_telemetry_recovers_and_forwards_status(self) -> None:
+        from core import audio_worker
+
+        engine, _ = self._open_windows_engine()
+        recovered = threading.Event()
+        messages = []
+        connection = mock.Mock()
+
+        def send(message):
+            messages.append(message)
+            if message.get("type") == "mic_window":
+                engine._in_xruns += 4
+                engine._health_next_check = 0.0  # Advance the watchdog without wall-clock waits.
+            elif message.get("type") == "status":
+                if "1024-sample" in (message["status"].get("error") or ""):
+                    recovered.set()
+
+        def shutdown_after_recovery():
+            recovered.wait(timeout=3.0)
+            return {"type": "shutdown"}
+
+        connection.send.side_effect = send
+        received_start = False
+
+        def receive():
+            nonlocal received_start
+            if not received_start:
+                received_start = True
+                return {"type": "start", "snapshot": self.sync_state.get_snapshot()}
+            return shutdown_after_recovery()
+
+        connection.recv.side_effect = receive
+        with (mock.patch.object(audio_worker, "Client", return_value=connection),
+              mock.patch.object(audio_worker, "_elevate_process_priority"),
+              mock.patch("core.audio_engine.NativeAudioEngine", return_value=engine)):
+            self.assertEqual(audio_worker.run_worker(12345, "00", str(self.music_dir)), 0)
+        self.assertTrue(recovered.is_set(), "worker must run recovery and send the new status")
+        self.assertTrue(any(m.get("type") == "mic_window" for m in messages))
+        self.assertIsNone(engine._stream)
+
+    def test_worker_startup_timeout_cleans_up_child(self) -> None:
+        engine = NativeAudioEngine(music_dir=self.music_dir, sync_state=self.sync_state, sd_module=None)
+        listener, process = mock.MagicMock(), mock.MagicMock()
+        listener.address = ("127.0.0.1", 12345)
+        listener.accept.side_effect = TimeoutError("worker did not connect")
+        with (mock.patch("core.audio_engine.Listener", return_value=listener),
+              mock.patch("core.audio_engine.subprocess.Popen", return_value=process)):
+            self.assertFalse(engine._start_subprocess())
+        listener._listener._socket.settimeout.assert_called_once_with(15.0)
+        process.terminate.assert_called_once()
+        process.wait.assert_called_once_with(timeout=1.0)
+        listener.close.assert_called_once()
+        self.assertIsNone(engine._proc)
+        self.assertFalse(engine._ipc_active)
+
+    def test_windows_recovery_failure_reports_browser_fallback_without_retry_loop(self) -> None:
+        engine, fake = self._open_windows_engine()
+        fake._rejected_blocks = (512, 1024, 2048)
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        self.assertIsNone(engine._stream)
+        self.assertIsNone(engine._input_stream)
+        self.assertFalse(engine._has_input)
+        engine._publish_status()
+        snapshot = self.sync_state.get_snapshot()
+        self.assertEqual(snapshot["audioMode"], "browser")
+        self.assertIn("recovery failed", snapshot["audioError"])
+        attempts = len(fake.open_attempts)
+        self.assertFalse(self._check_health_at(engine, 10.0))
+        self.assertEqual(len(fake.open_attempts), attempts)
+
+    def test_windows_explicit_reconfigure_resets_recovery(self) -> None:
+        engine, _ = self._open_windows_engine()
+        self.assertTrue(self._trigger_dropouts(engine, 2.0))
+        # Avoid background threads in this deterministic lifecycle test.
+        with mock.patch("core.audio_engine.threading.Thread"):
+            snapshot = engine.reconfigure(exclusive=True)
+        self.assertTrue(snapshot["audioExclusiveActive"])
+        self.assertFalse(engine._wasapi_force_shared)
+        self.assertEqual(engine._wasapi_buffer_level, 0)
+
+    def test_windows_health_does_not_reopen_after_close(self) -> None:
+        engine, fake = self._open_windows_engine()
+        self.assertFalse(self._check_health_at(engine, 2.0))
+        engine._in_xruns = 4
+        self.assertFalse(self._check_health_at(engine, 3.0))
+        engine.close()
+        attempts = len(fake.open_attempts)
+        engine._in_xruns = 10
+        self.assertFalse(self._check_health_at(engine, 4.0))
+        self.assertEqual(len(fake.open_attempts), attempts)
 
     def test_linux_pipewire_jack_and_alsa_selection(self) -> None:
         # JACK preferred on Linux

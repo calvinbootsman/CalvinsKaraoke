@@ -116,6 +116,33 @@ and restart it after changing them.
 3. **Queue it up:** In the **Song queue** panel on the right, drag and drop songs to reorder them, or use **↑**, **↓**, and **Remove**.
 4. **Sing!:** Use **Play / Pause**, **Stop**, and **Next Song** under **Playback controls**. Adjust **Instrumental Volume**, **Vocals Volume**, **Tick Threshold** (pitch confidence), and the seek bar directly in the player. Allow pop-ups and microphone access in your browser so the pop-out Karaoke Window can open and capture your pitch.
 
+### Microphone devices and distorted audio on Windows
+
+Open the **gear icon → Audio & Diagnostics** to select **Microphone Input** and
+**Speaker / Headphone Output**. These devices are on the computer running the app.
+Use **Refresh** after connecting a device. The **Vocal Console** has the app's own
+effects, independent of Windows enhancements.
+
+Windows defaults to **WASAPI Shared**, with 512-sample callback buffers and a
+microphone cushion for device batching and scheduling jitter. **WASAPI Exclusive
+low-latency mode** remains an opt-in option. If xruns or bridge underflows/overflows
+keep increasing across consecutive checks, the engine automatically switches from
+exclusive to shared mode, then increases shared buffers to 1024 and 2048 samples
+as needed. Startup transients and isolated glitches do not trigger a restart.
+Recovery runs outside the audio callbacks, also in the dedicated audio worker.
+
+Recovery can briefly interrupt sound and increases monitoring latency, but keeps
+the song position, selected devices, volume, and effects. The diagnostics message
+reports a recovery or warns if dropouts persist at the largest buffer. Counters
+restart when streams reopen. Changing a device or the Exclusive setting resets
+the recovery policy; a full app restart restores the shared-mode default.
+
+For troubleshooting, stop the song, use headphones, set Mic to 100% or lower, and
+disable all Vocal Console effects (Voice FX **Normal**, **Radio Off**, effect
+sliders at zero). If the same microphone sounds clean in Windows Sound Recorder
+with the karaoke app closed, but the app's dropout counters keep rising, the issue
+is in the real-time audio path rather than simply Windows sound enhancements.
+
 ---
 
 ## 🛠️ Nerd Stuff (How it works under the hood)
