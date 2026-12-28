@@ -408,6 +408,7 @@
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             font-size: 0.8rem;
+            user-select: text;
         }
         .task-card.error { border-color: rgba(255, 94, 126, 0.45); }
         .task-card.done { border-color: rgba(34, 197, 94, 0.35); }
@@ -424,6 +425,8 @@
             font-size: 0.74rem;
             color: var(--text-secondary);
             margin-top: 2px;
+            user-select: text;
+            overflow-wrap: anywhere;
         }
         .task-bar {
             width: 120px;
@@ -2991,33 +2994,95 @@
         }
 
         function renderTasks(tasks) {
-            tasksStrip.innerHTML = '';
-            for (const task of tasks) {
-                const card = document.createElement('div');
-                card.className = 'task-card' + (task.state === 'error' ? ' error' : task.state === 'done' ? ' done' : '');
-                const pct = Math.round(Math.max(0, Math.min(1, Number(task.progress || 0))) * 100);
-                card.innerHTML = `
-                    <div class="task-info">
-                        <div class="task-title"></div>
-                        <div class="task-msg"></div>
-                    </div>
-                    ${task.state === 'running' ? `<div class="task-bar"><div class="task-bar-fill" style="width:${pct}%"></div></div>` : ''}
-                    ${task.state !== 'running' ? `<button class="task-dismiss" type="button">Dismiss</button>` : ''}
-                `;
-                card.querySelector('.task-title').textContent = task.title || 'Processing track';
-                card.querySelector('.task-msg').textContent = task.msg || '';
-                const dBtn = card.querySelector('.task-dismiss');
-                if (dBtn) {
-                    dBtn.addEventListener('click', async () => {
-                        await fetch('/api/tasks/dismiss', {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ taskId: task.id }),
-                        });
-                        pollTasks();
-                    });
+            const existingById = new Map();
+            for (const el of Array.from(tasksStrip.children)) {
+                if (el.dataset && el.dataset.taskId) {
+                    existingById.set(el.dataset.taskId, el);
+                } else {
+                    el.remove();
                 }
-                tasksStrip.appendChild(card);
+            }
+
+            const activeIds = new Set();
+            tasks.forEach((task, index) => {
+                const taskId = String(task.id ?? `idx-${index}`);
+                activeIds.add(taskId);
+                const state = task.state || '';
+                const nextClass = 'task-card' + (state === 'error' ? ' error' : state === 'done' ? ' done' : '');
+                const nextTitle = task.title || 'Processing track';
+                const nextMsg = task.msg || '';
+                const pct = Math.round(Math.max(0, Math.min(1, Number(task.progress || 0))) * 100);
+
+                let card = existingById.get(taskId);
+                if (!card) {
+                    card = document.createElement('div');
+                    card.dataset.taskId = taskId;
+                    card.className = nextClass;
+
+                    const info = document.createElement('div');
+                    info.className = 'task-info';
+                    const titleEl = document.createElement('div');
+                    titleEl.className = 'task-title';
+                    titleEl.textContent = nextTitle;
+                    const msgEl = document.createElement('div');
+                    msgEl.className = 'task-msg';
+                    msgEl.textContent = nextMsg;
+                    info.appendChild(titleEl);
+                    info.appendChild(msgEl);
+                    card.appendChild(info);
+                } else {
+                    if (card.className !== nextClass) card.className = nextClass;
+                    const titleEl = card.querySelector('.task-title');
+                    if (titleEl && titleEl.textContent !== nextTitle) titleEl.textContent = nextTitle;
+                    const msgEl = card.querySelector('.task-msg');
+                    if (msgEl && msgEl.textContent !== nextMsg) msgEl.textContent = nextMsg;
+                }
+
+                if (state === 'running') {
+                    const oldDismiss = card.querySelector('.task-dismiss');
+                    if (oldDismiss) oldDismiss.remove();
+                    let bar = card.querySelector('.task-bar');
+                    if (!bar) {
+                        bar = document.createElement('div');
+                        bar.className = 'task-bar';
+                        const fill = document.createElement('div');
+                        fill.className = 'task-bar-fill';
+                        bar.appendChild(fill);
+                        card.appendChild(bar);
+                    }
+                    const fill = bar.querySelector('.task-bar-fill');
+                    if (fill) fill.style.width = `${pct}%`;
+                } else {
+                    const oldBar = card.querySelector('.task-bar');
+                    if (oldBar) oldBar.remove();
+                    let dBtn = card.querySelector('.task-dismiss');
+                    if (!dBtn) {
+                        dBtn = document.createElement('button');
+                        dBtn.className = 'task-dismiss';
+                        dBtn.type = 'button';
+                        dBtn.textContent = 'Dismiss';
+                        dBtn.addEventListener('click', async () => {
+                            await fetch('/api/tasks/dismiss', {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json' },
+                                body: JSON.stringify({ taskId }),
+                            });
+                            pollTasks();
+                        });
+                        card.appendChild(dBtn);
+                    }
+                }
+
+                const currentAtIdx = tasksStrip.children[index];
+                if (currentAtIdx !== card) {
+                    tasksStrip.insertBefore(card, currentAtIdx || null);
+                }
+            });
+
+            for (const [taskId, el] of existingById.entries()) {
+                if (!activeIds.has(taskId)) {
+                    el.remove();
+                }
             }
         }
 
