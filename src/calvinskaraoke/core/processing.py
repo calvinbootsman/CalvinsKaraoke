@@ -1,3 +1,4 @@
+import gc
 import shutil
 import sys
 from pathlib import Path
@@ -141,6 +142,33 @@ def download_audio(url: str, song_dir: Path, progress_cb: Optional[Callable[[str
     return downloaded_audio
 
 
+def _release_cuda_memory() -> None:
+    """Release unreferenced Python objects and cached CUDA memory."""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
+def _is_cuda_oom(exc: BaseException) -> bool:
+    """Return True if an exception indicates CUDA out-of-memory."""
+    oom_type = getattr(torch.cuda, "OutOfMemoryError", None)
+    if oom_type is not None and isinstance(exc, oom_type):
+        return True
+    return "out of memory" in str(exc).lower()
+
+
+def _release_torchcrepe_model() -> None:
+    """Move any cached torchcrepe model off CUDA and free cached VRAM."""
+    infer_fn = getattr(torchcrepe, "infer", None)
+    cached_model = getattr(infer_fn, "model", None)
+    if cached_model is not None and hasattr(cached_model, "to"):
+        try:
+            cached_model.to("cpu")
+        except Exception:
+            pass
+    _release_cuda_memory()
+
+
 def separate_audio_into_stems(audio_path: Path, song_dir: Path, progress_cb: Optional[Callable[[str, Optional[float]], None]] = None) -> None:
     device = "cuda" if torch.cuda.is_available() else "cpu"
     demucs_base_output_dir = DEMUX_OUTPUT_ROOT.parent
@@ -203,79 +231,83 @@ def get_lyrics(song_dir: Path, song_title: str, progress_cb: Optional[Callable[[
     transcript_words: list[tuple[str, float, float]] = []
     model = None
 
-    if vocals_path.exists():
-        if progress_cb:
-            progress_cb("Loading Whisper model & transcribing vocals...", 0.15)
-        transcript, detected_lang, transcript_words, model = transcribe_vocals_with_words(vocals_path)
+    try:
+        if vocals_path.exists():
+            if progress_cb:
+                progress_cb("Loading Whisper model & transcribing vocals...", 0.15)
+            transcript, detected_lang, transcript_words, model = transcribe_vocals_with_words(vocals_path)
 
-    from libs.syncedlyrics.syncedlyrics.providers import Musixmatch, Lrclib, NetEase, Megalobiz, Genius
-    from libs.syncedlyrics.syncedlyrics.utils import TargetType
+        from libs.syncedlyrics.syncedlyrics.providers import Musixmatch, Lrclib, NetEase, Megalobiz, Genius
+        from libs.syncedlyrics.syncedlyrics.utils import TargetType
 
-    providers = [Musixmatch(), Lrclib(), NetEase(), Megalobiz(), Genius()]
-    candidates: list[tuple[float, str, str]] = []
+        providers = [Musixmatch(), Lrclib(), NetEase(), Megalobiz(), Genius()]
+        candidates: list[tuple[float, str, str]] = []
 
-    for i, provider in enumerate(providers):
-        provider_name = provider.__class__.__name__
-        if progress_cb:
-            progress_cb(f"Checking provider {provider_name}...", 0.35 + (0.06 * min(i, 4)))
+        for i, provider in enumerate(providers):
+            provider_name = provider.__class__.__name__
+            if progress_cb:
+                progress_cb(f"Checking provider {provider_name}...", 0.35 + (0.06 * min(i, 4)))
 
-        try:
-            lrc_result = provider.get_lrc(song_title)
-            if not lrc_result:
+            try:
+                lrc_result = provider.get_lrc(song_title)
+                if not lrc_result:
+                    continue
+
+                lrc_text = str(lrc_result)
+                if hasattr(lrc_result, "to_str"):
+                    lrc_text = lrc_result.to_str(TargetType.PREFER_SYNCED)
+                elif isinstance(lrc_result, str):
+                    lrc_text = lrc_result
+
+                if not lrc_text or not lrc_text.strip():
+                    continue
+
+                if not vocals_path.exists():
+                    song_path.write_text(lrc_text, encoding="utf-8")
+                    return
+
+                score = score_lyrics_against_transcript(lrc_text, transcript) if transcript else 0.0
+                candidates.append((score, provider_name, lrc_text))
+            except Exception:
                 continue
 
-            lrc_text = str(lrc_result)
-            if hasattr(lrc_result, "to_str"):
-                lrc_text = lrc_result.to_str(TargetType.PREFER_SYNCED)
-            elif isinstance(lrc_result, str):
-                lrc_text = lrc_result
+        if not candidates:
+            return
 
-            if not lrc_text or not lrc_text.strip():
-                continue
+        # Try up to top 3 candidates ordered by transcript similarity
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        top_candidates = candidates[:3]
 
-            if not vocals_path.exists():
-                song_path.write_text(lrc_text, encoding="utf-8")
-                return
+        best_aligned_lrc: Optional[str] = None
+        best_confidence = -1.0
 
-            score = score_lyrics_against_transcript(lrc_text, transcript) if transcript else 0.0
-            candidates.append((score, provider_name, lrc_text))
-        except Exception:
-            continue
-
-    if not candidates:
-        return
-
-    # Try up to top 3 candidates ordered by transcript similarity
-    candidates.sort(key=lambda item: item[0], reverse=True)
-    top_candidates = candidates[:3]
-
-    best_aligned_lrc: Optional[str] = None
-    best_confidence = -1.0
-
-    for idx, (_text_score, provider_name, cand_text) in enumerate(top_candidates):
-        if progress_cb:
-            progress_cb(
-                f"Aligning lyrics from {provider_name} ({idx + 1}/{len(top_candidates)})...",
-                0.65 + (0.1 * idx),
+        for idx, (_text_score, provider_name, cand_text) in enumerate(top_candidates):
+            if progress_cb:
+                progress_cb(
+                    f"Aligning lyrics from {provider_name} ({idx + 1}/{len(top_candidates)})...",
+                    0.65 + (0.1 * idx),
+                )
+            aligned_lrc, confidence = align_lyrics_to_vocals(
+                vocals_path,
+                cand_text,
+                language=detected_lang,
+                model=model,
+                transcript_words=transcript_words,
             )
-        aligned_lrc, confidence = align_lyrics_to_vocals(
-            vocals_path,
-            cand_text,
-            language=detected_lang,
-            model=model,
-            transcript_words=transcript_words,
-        )
-        if aligned_lrc and confidence > best_confidence:
-            best_confidence = confidence
-            best_aligned_lrc = aligned_lrc
+            if aligned_lrc and confidence > best_confidence:
+                best_confidence = confidence
+                best_aligned_lrc = aligned_lrc
 
-        if confidence >= 0.55:
-            break
-        if confidence >= 0.35 and idx == len(top_candidates) - 1:
-            break
+            if confidence >= 0.55:
+                break
+            if confidence >= 0.35 and idx == len(top_candidates) - 1:
+                break
 
-    if best_aligned_lrc:
-        song_path.write_text(best_aligned_lrc, encoding="utf-8")
+        if best_aligned_lrc:
+            song_path.write_text(best_aligned_lrc, encoding="utf-8")
+    finally:
+        model = None
+        _release_cuda_memory()
 
 
 def resync_lyrics_with_ai(
@@ -300,20 +332,23 @@ def resync_lyrics_with_ai(
     if progress_cb:
         progress_cb("Loading Whisper model...", 0.15)
     model = load_alignment_model()
+    try:
+        if progress_cb:
+            progress_cb("Transcribing vocals to find anchors...", 0.35)
+        _, lang, transcript_words, model = transcribe_vocals_with_words(vocals_path, model=model)
 
-    if progress_cb:
-        progress_cb("Transcribing vocals to find anchors...", 0.35)
-    _, lang, transcript_words, model = transcribe_vocals_with_words(vocals_path, model=model)
-
-    if progress_cb:
-        progress_cb(f"Aligning lyrics to vocals ({lang or 'auto'})...", 0.55)
-    aligned_lrc, confidence = align_lyrics_to_vocals(
-        vocals_path,
-        raw_lyrics_text,
-        language=lang,
-        model=model,
-        transcript_words=transcript_words,
-    )
+        if progress_cb:
+            progress_cb(f"Aligning lyrics to vocals ({lang or 'auto'})...", 0.55)
+        aligned_lrc, confidence = align_lyrics_to_vocals(
+            vocals_path,
+            raw_lyrics_text,
+            language=lang,
+            model=model,
+            transcript_words=transcript_words,
+        )
+    finally:
+        model = None
+        _release_cuda_memory()
 
     song_path.write_text(aligned_lrc, encoding="utf-8")
     get_sync_state().update_song_lyrics(song_dir.name, parse_lrc_file(song_path))
@@ -342,18 +377,43 @@ def extract_audio_torchcrepe(audio_path: Path, song_dir: Path, progress_cb: Opti
     fmin = librosa.note_to_hz('E2')
     fmax = librosa.note_to_hz('G5')
     
-    # Torchcrepe uses Viterbi decoding by default to prevent octave drops
-    pitch, periodicity = torchcrepe.predict(
-        audio_tensor,
-        sample_rate=16000,
-        hop_length=hop_length,
-        fmin=fmin,
-        fmax=fmax,
-        model='full', # Use 'tiny' if 'full' is too slow
-        batch_size=2048,
-        device=device,
-        return_periodicity=True # This gives us the confidence score
+    # Torchcrepe uses Viterbi decoding by default to prevent octave drops.
+    # Keep CUDA batch sizes modest (256 -> 128 -> 64) so CREPE 'full' fits comfortably
+    # on ~6 GB GPUs without multi-GB activation spikes, falling back to CPU on OOM.
+    _release_cuda_memory()
+    attempts: list[tuple[str, int]] = (
+        [("cuda", 256), ("cuda", 128), ("cuda", 64), ("cpu", 256)]
+        if device == "cuda"
+        else [("cpu", 256)]
     )
+
+    pitch = periodicity = None
+    last_oom: Optional[BaseException] = None
+    try:
+        for attempt_device, attempt_batch_size in attempts:
+            try:
+                pitch, periodicity = torchcrepe.predict(
+                    audio_tensor,
+                    sample_rate=16000,
+                    hop_length=hop_length,
+                    fmin=fmin,
+                    fmax=fmax,
+                    model='full',
+                    batch_size=attempt_batch_size,
+                    device=attempt_device,
+                    return_periodicity=True,
+                )
+                break
+            except Exception as exc:
+                if not _is_cuda_oom(exc) or attempt_device != "cuda":
+                    raise
+                last_oom = exc
+                _release_torchcrepe_model()
+        else:
+            if last_oom is not None:
+                raise last_oom
+    finally:
+        _release_torchcrepe_model()
     
     # Generator chunks for memory and progress? For now, we just pass since predicting takes the bulk, 
     # but since it's viterbi decoding it doesn't give a callback easily. We just output a mid-point task update.
